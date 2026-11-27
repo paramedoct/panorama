@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from config import BT_DATABASE_PATH, BT_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
-from storage.backup import send_all_backup, send_backup
+from heatmap import open_heatmap, write_heatmap
+from storage.backup import send_all_backup, send_backup, send_file
 from storage.bt_history import (
     list_bluetooth_devices,
     list_bluetooth_observations,
@@ -95,6 +96,27 @@ def _parser() -> argparse.ArgumentParser:
             "(public, random, public-identity, random-identity, or 0-255)"
         ),
     )
+
+    heatmap = subparsers.add_parser(
+        "heatmap", help="render Wi-Fi, BLE and Classic observations as a PNG"
+    )
+    heatmap.add_argument(
+        "--minutes",
+        type=int,
+        default=60,
+        help="history window in minutes (default: 60)",
+    )
+    heatmap.add_argument(
+        "--output",
+        type=Path,
+        default=Path("heatmap.png"),
+        help="output PNG path (default: heatmap.png)",
+    )
+    heatmap.add_argument(
+        "--send",
+        action="store_true",
+        help="send the PNG over ZMODEM instead of opening it",
+    )
     return parser
 
 
@@ -174,6 +196,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("log bt --address-type requires --address")
     try:
         config = CONFIG
+        if arguments.command == "heatmap":
+            output = arguments.output.absolute()
+            try:
+                write_heatmap(
+                    config.database_path,
+                    BT_DATABASE_PATH,
+                    output,
+                    minutes=arguments.minutes,
+                    layout=config.database_layout,
+                )
+            except ValueError as error:
+                parser.error(str(error))
+            if arguments.send:
+                return send_file(output)
+            print(output)
+            open_heatmap(output)
+            return 0
         if arguments.command == "backup":
             if arguments.all:
                 return send_all_backup(

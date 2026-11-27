@@ -28,6 +28,15 @@ def _find_sender() -> str:
     return sender
 
 
+def _send_file(sender: str, path: Path) -> int:
+    # Inherit the terminal for the ZMODEM protocol and receiver interaction.
+    return subprocess.run([sender, str(path)], check=False).returncode
+
+
+def send_file(path: Path) -> int:
+    return _send_file(_find_sender(), path)
+
+
 def _snapshot_sqlite(source: Path, destination: Path) -> None:
     # Read-only mode refuses a missing source and includes committed WAL data.
     with (
@@ -50,8 +59,7 @@ def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
             snapshot = archive
         else:
             _snapshot_sqlite(database_path, snapshot)
-        # Inherit the terminal for the ZMODEM protocol and receiver interaction.
-        return subprocess.run([sender, str(snapshot)], check=False).returncode
+        return _send_file(sender, snapshot)
 
 
 def send_all_backup(
@@ -84,7 +92,7 @@ def send_all_backup(
                     _snapshot_sqlite(path, snapshot)
                 name = path.name if distinct_names else f"{kind}/{path.name}"
                 package.add(snapshot, arcname=name)
-        return subprocess.run([sender, str(archive)], check=False).returncode
+        return _send_file(sender, archive)
 
 
 def snapshot_monthly(source: Path, destination: Path) -> None:

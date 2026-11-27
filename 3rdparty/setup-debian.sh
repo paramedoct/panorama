@@ -8,5 +8,6 @@ sudo apt install \
   make \
   python3 \
   python3-dbus \
+  python3-matplotlib \
   python3-setuptools \
   python3-venv

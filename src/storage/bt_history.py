@@ -50,7 +50,7 @@ def _list_ble_devices(connection: sqlite3.Connection) -> list[BluetoothDevice]:
     ]
 
 
-def _has_classic_history(connection: sqlite3.Connection) -> bool:
+def has_classic_history(connection: sqlite3.Connection) -> bool:
     return (
         connection.execute(
             "SELECT 1 FROM sqlite_schema "
@@ -66,7 +66,7 @@ def list_bluetooth_devices(path: Path) -> list[BluetoothDevice]:
     with closing(connect_readonly(path)) as connection:
         connection.execute("BEGIN")
         devices = _list_ble_devices(connection)
-        if not _has_classic_history(connection):
+        if not has_classic_history(connection):
             return devices
         rows = connection.execute(
             """
@@ -100,7 +100,7 @@ def list_bluetooth_observations(
         if address_type is not None:
             query += " AND address_type = ?"
             parameters += (address_type,)
-        elif _has_classic_history(connection):
+        elif has_classic_history(connection):
             query += """
                 UNION ALL
                 SELECT scan_id, received_at, NULL, rssi_dbm, inquiry_data

@@ -17,7 +17,7 @@ panorama = "commands:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
-py-modules = ["commands", "config", "model", "runtime"]
+py-modules = ["commands", "config", "heatmap", "model", "runtime"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -35,3 +35,7 @@ python_version = "3.13"
 strict = true
 mypy_path = "src"
 exclude = ["^build/", "^dist/"]
+
+[[tool.mypy.overrides]]
+module = ["matplotlib", "matplotlib.*"]
+ignore_missing_imports = true
