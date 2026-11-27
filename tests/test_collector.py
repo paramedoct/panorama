@@ -90,14 +90,24 @@ class RuntimeTests(unittest.TestCase):
                 self.subTest(outcome=outcome),
                 patch.dict(os.environ, INVOCATION_ID="current-run"),
                 simulated_collector([1], [outcome]) as (collector, _, root),
-                self.assertLogs("collection.collector", level="INFO"),
             ):
-                collector.run()
+                if outcome == "success":
+                    collector.run()
+                else:
+                    with self.assertLogs("collection.collector", level="WARNING"):
+                        collector.run()
                 state = json.loads((root / "status.json").read_text())
                 self.assertEqual(state["invocation_id"], "current-run")
                 self.assertEqual(state["last_result_success"], outcome == "success")
                 self.assertEqual(state["last_result_monotonic_ms"], 1000)
                 self.assertEqual(state["stale_after_ms"], 180000)
+
+    def test_successful_scan_does_not_log(self) -> None:
+        with (
+            simulated_collector([1], ["success"]) as (collector, _, _),
+            self.assertNoLogs("collection.collector", level="INFO"),
+        ):
+            collector.run()
 
     def test_immediate_scan_fixed_period_and_skips(self) -> None:
         with simulated_collector([5, 130, 2], ["success"] * 3) as (

@@ -151,12 +151,6 @@ class Collector:
         if scan.error is not None:
             self.state["last_error"] = scan.error
             self.state["last_error_at"] = scan.finished_at
-        _LOG.info(
-            "saved scan %s: %s, %s observations",
-            scan_id,
-            scan.status,
-            len(scan.observations),
-        )
 
     def _record_storage_metrics(
         self,
