@@ -36,30 +36,42 @@ class BleCollectorTests(unittest.TestCase):
             finally:
                 channel_events.append("close")
 
-        def scan(duration_s: float, stop: Event) -> tuple[BleReport, ...]:
-            self.assertEqual(duration_s, 15)
+        durations: list[float] = []
+
+        def collect(duration_s: float, stop: Event) -> tuple[BleReport, ...]:
             starts.append(clock.now)
-            clock.now += 15_000
+            durations.append(duration_s)
             match len(starts):
                 case 1:
+                    clock.now += round(duration_s * 1_000)
                     return ()
                 case 2:
+                    clock.now += round(duration_s * 1_000)
                     return (
                         BleReport(0, address, received_at, 0, -80, b"public"),
                         BleReport(1, address, received_at, 2, None, b"random"),
                     )
                 case 3:
+                    clock.now += 10_000
                     raise ScanError("controller timeout", "timeout")
                 case 4:
+                    clock.now += 5_000
                     stop.set()
                     raise ScanError("signal", "cancelled")
                 case _:
                     raise AssertionError("unexpected scan")
 
-        scanner.scan.side_effect = scan
+        scanner.collect.side_effect = collect
+
+        def save(connection: sqlite3.Connection, scan: BleScan) -> int:
+            scan_id = save_ble_scan(connection, scan)
+            clock.now += 500
+            return scan_id
+
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("collection.ble_collector.open_ble_scanner", open_scanner),
+            patch("collection.ble_collector.save_ble_scan", save),
             self.assertLogs("collection.ble_collector", level="WARNING"),
         ):
             database = Path(directory) / BLE_DATABASE_PATH.name
@@ -73,7 +85,8 @@ class BleCollectorTests(unittest.TestCase):
             BleCollector(database, stop, status_path=status_path, clock=clock).run(
                 ready=ready
             )
-            self.assertEqual(starts, [0, 60_000, 120_000, 180_000])
+            self.assertEqual(starts, [0, 60_500, 120_500, 180_000])
+            self.assertEqual(durations, [60.0, 59.5, 59.5, 60.0])
             self.assertEqual(channel_events, ["open", "close", "open", "close"])
             state = json.loads(status_path.read_text())
             self.assertFalse(state["running"])
@@ -83,13 +96,17 @@ class BleCollectorTests(unittest.TestCase):
             with closing(sqlite3.connect(database)) as connection:
                 self.assertEqual(
                     connection.execute(
-                        "SELECT status, error FROM scan ORDER BY id"
+                        "SELECT finished_at, status, error FROM scan ORDER BY id"
                     ).fetchall(),
                     [
-                        ("success", None),
-                        ("success", None),
-                        ("timeout", "controller timeout"),
-                        ("cancelled", "signal"),
+                        ("2026-01-01T00:01:00+00:00", "success", None),
+                        ("2026-01-01T00:02:00+00:00", "success", None),
+                        (
+                            "2026-01-01T00:02:10.500000+00:00",
+                            "timeout",
+                            "controller timeout",
+                        ),
+                        ("2026-01-01T00:03:05+00:00", "cancelled", "signal"),
                     ],
                 )
                 self.assertEqual(

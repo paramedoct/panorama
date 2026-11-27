@@ -159,42 +159,30 @@ class BleScanner:
             stop,
         )
 
-    def scan(self, duration_s: float, stop: Event) -> tuple[BleReport, ...]:
+    def collect(self, duration_s: float, stop: Event) -> tuple[BleReport, ...]:
         latest: dict[tuple[int, str], BleReport] = {}
-        _check_stop(stop)
-        try:
-            # Keep controller duplicate filtering off to retain the last report.
-            self._command(_LE_SET_SCAN_ENABLE, b"\x01\x00", stop)
-            deadline = time.monotonic() + duration_s
-            while True:
-                _check_stop(stop)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                packet = self._receive(remaining)
-                if packet is None:
-                    continue
-                received_at = datetime.now(UTC)
-                event = _event(packet)
-                if event is not None and event[0] == _LE_META_EVENT:
-                    for report in parse_advertising_reports(event[1], received_at):
-                        identity = (report.address_type, report.address)
-                        previous = latest.get(identity)
-                        previous_name = previous.local_name if previous else None
-                        name = report.local_name
-                        if previous_name is not None and (
-                            name is None or previous_name.complete > name.complete
-                        ):
-                            report = replace(report, local_name=previous_name)
-                        latest[identity] = report
-        except BaseException:
-            try:
-                self._command(_LE_SET_SCAN_ENABLE, b"\x00\x00")
-            except ScanError as error:
-                _LOG.warning("could not disable BLE scanning: %s", error)
-            raise
-        self._command(_LE_SET_SCAN_ENABLE, b"\x00\x00")
-        return tuple(latest.values())
+        deadline = time.monotonic() + duration_s
+        while True:
+            _check_stop(stop)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return tuple(latest.values())
+            packet = self._receive(remaining)
+            if packet is None:
+                continue
+            received_at = datetime.now(UTC)
+            event = _event(packet)
+            if event is not None and event[0] == _LE_META_EVENT:
+                for report in parse_advertising_reports(event[1], received_at):
+                    identity = (report.address_type, report.address)
+                    previous = latest.get(identity)
+                    previous_name = previous.local_name if previous else None
+                    name = report.local_name
+                    if previous_name is not None and (
+                        name is None or previous_name.complete > name.complete
+                    ):
+                        report = replace(report, local_name=previous_name)
+                    latest[identity] = report
 
 
 @contextmanager
@@ -211,4 +199,12 @@ def open_ble_scanner(stop: Event) -> Iterator[BleScanner]:
             raise
         scanner = BleScanner(sock)
         scanner.prepare(stop)
-        yield scanner
+        try:
+            # Keep duplicate filtering off so each window gets fresh reports.
+            scanner._command(_LE_SET_SCAN_ENABLE, b"\x01\x00", stop)
+            yield scanner
+        finally:
+            try:
+                scanner._command(_LE_SET_SCAN_ENABLE, b"\x00\x00")
+            except ScanError as error:
+                _LOG.warning("could not disable BLE scanning: %s", error)

@@ -15,7 +15,6 @@ from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
 _INTERVAL_MS = 60_000
-_DURATION_S = 15
 
 
 class BleCollector:
@@ -52,13 +51,14 @@ class BleCollector:
         self.state["last_error"] = error
         self.state["last_error_at"] = self.clock.timestamp()
 
-    def _scan(self, scanner: BleScanner) -> BleScan:
+    def _scan(self, scanner: BleScanner, deadline_ms: int) -> BleScan:
         started_at = self.clock.timestamp()
         status: ScanStatus = "success"
         error = None
         reports: tuple[BleReport, ...] = ()
         try:
-            reports = scanner.scan(_DURATION_S, self.stop)
+            remaining_s = max(0.0, (deadline_ms - self.clock.monotonic_ms()) / 1_000)
+            reports = scanner.collect(remaining_s, self.stop)
         except ScanError as failure:
             status, error = failure.status, str(failure)
         except OSError as failure:
@@ -83,17 +83,22 @@ class BleCollector:
                     self._publish()
                     if ready is not None:
                         ready()
-                    deadline = self.clock.monotonic_ms()
+                    deadline = self.clock.monotonic_ms() + _INTERVAL_MS
                     while not self.stop.is_set():
-                        self.clock.wait(
-                            self.stop,
-                            max(0.0, (deadline - self.clock.monotonic_ms()) / 1_000),
-                        )
-                        if self.stop.is_set():
-                            break
                         if scanner is None:
+                            # Retry the adapter at the start of the next window.
+                            next_start = deadline - _INTERVAL_MS
+                            self.clock.wait(
+                                self.stop,
+                                max(
+                                    0.0,
+                                    (next_start - self.clock.monotonic_ms()) / 1_000,
+                                ),
+                            )
+                            if self.stop.is_set():
+                                break
                             scanner = channel.enter_context(open_ble_scanner(self.stop))
-                        scan = self._scan(scanner)
+                        scan = self._scan(scanner, deadline)
                         if scan.status != "success":
                             channel.close()
                             scanner = None
@@ -109,10 +114,8 @@ class BleCollector:
                         self._publish()
                         deadline += _INTERVAL_MS
                         now = self.clock.monotonic_ms()
-                        if deadline < now:
-                            skipped = (
-                                now - deadline + _INTERVAL_MS - 1
-                            ) // _INTERVAL_MS
+                        if deadline <= now:
+                            skipped = (now - deadline) // _INTERVAL_MS + 1
                             deadline += skipped * _INTERVAL_MS
         except ScanError as error:
             if error.status != "cancelled":

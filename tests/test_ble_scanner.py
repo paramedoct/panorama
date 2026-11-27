@@ -72,7 +72,10 @@ class BleScannerTests(unittest.TestCase):
             with self.subTest(malformed=malformed), self.assertRaises(ScanError):
                 parse_advertising_reports(malformed, received_at)
 
-    def test_active_scan_retains_name_from_scan_response(self) -> None:
+    def test_active_scan_spans_windows_and_retains_name_from_scan_response(
+        self,
+    ) -> None:
+        self.sock.__enter__.return_value = self.sock
         self.sock.recv.side_effect = [
             _complete(0x0C03),
             _complete(0x0C01),
@@ -87,18 +90,27 @@ class BleScannerTests(unittest.TestCase):
             ),
             _packet(0x3E, b"\x02\x01" + _report(4, 0, b"\x04\x08Tag", -66)),
             _packet(0x3E, b"\x02\x01" + _report(0, 0, b"\x02\x01\x06", -65)),
+            _packet(0x3E, b"\x02\x01" + _report(0, 0, b"", -50)),
             _complete(0x200C),
         ]
-        with patch("collection.ble_scanner.time.monotonic", return_value=0.0):
-            self.scanner.prepare(self.stop)
-        with patch(
-            "collection.ble_scanner.time.monotonic",
-            side_effect=[0, 0, 0, 1, 2, 3, 15, 15, 15],
+        with (
+            patch("collection.ble_scanner.socket.socket", return_value=self.sock),
+            patch("collection.ble_scanner._bind_user_channel"),
+            patch("collection.ble_scanner.time.monotonic", return_value=0.0),
+            open_ble_scanner(self.stop) as scanner,
         ):
-            public, random = self.scanner.scan(15, self.stop)
+            with patch(
+                "collection.ble_scanner.time.monotonic",
+                side_effect=[0, 0, 30, 45, 60, 60, 75, 120],
+            ):
+                public, random = scanner.collect(60, self.stop)
+                (next_public,) = scanner.collect(60, self.stop)
+            self.assertEqual(self.sock.send.call_count, 5)
+            self.sock.send.assert_called_with(b"\x01\x0c\x20\x02\x01\x00")
         self.assertEqual(
             (public.advertising_data, public.rssi_dbm), (b"\x02\x01\x06", -65)
         )
+        self.assertEqual(next_public.rssi_dbm, -50)
         self.assertEqual(public.local_name, BleLocalName("Tag", complete=False))
         self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
@@ -181,7 +193,7 @@ class BleScannerTests(unittest.TestCase):
             self.assertRaises(ScanError) as raised,
             open_ble_scanner(self.stop) as scanner,
         ):
-            scanner.scan(15, self.stop)
+            scanner.collect(60, self.stop)
         self.assertEqual(raised.exception.status, "cancelled")
         self.sock.send.assert_called_with(b"\x01\x0c\x20\x02\x00\x00")
         self.sock.__exit__.assert_called_once()
