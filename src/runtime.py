@@ -10,12 +10,14 @@ from pathlib import Path
 from threading import Event
 
 from collection.ble_collector import BleCollector
-from collection.collector import Collector, shutdown_signals
+from collection.collector import Collector, SystemClock, shutdown_signals
 from collection.scanner import IwScanner
 from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, STATUS_PATH
+from system.bluetooth import prepare_ble_adapter, restore_ble_adapter
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
 from system.service import notify_ready
+from system.status import write_status
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -27,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     ble_collector.add_argument("--status-path", type=Path, default=BLE_STATUS_PATH)
     subparsers.add_parser("prepare-interface")
     subparsers.add_parser("restore-interface")
+    subparsers.add_parser("prepare-ble-adapter")
+    subparsers.add_parser("restore-ble-adapter")
     indicator = subparsers.add_parser("indicate-status")
     indicator.add_argument("--status-path", type=Path, default=STATUS_PATH)
     return parser
@@ -43,6 +47,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "prepare-interface":
             prepare_interface(CONFIG.device)
+            return 0
+        if arguments.command == "prepare-ble-adapter":
+            prepare_ble_adapter()
+            return 0
+        if arguments.command == "restore-ble-adapter":
+            restore_ble_adapter()
             return 0
         stop = Event()
         with shutdown_signals(stop):
@@ -66,6 +76,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         sqlite3.Error,
         subprocess.TimeoutExpired,
     ) as error:
+        if arguments.command == "prepare-ble-adapter":
+            now = SystemClock().timestamp()
+            try:
+                write_status(
+                    BLE_STATUS_PATH,
+                    {
+                        "device": "hci0",
+                        "database_path": str(BLE_DATABASE_PATH),
+                        "running": False,
+                        "last_error": str(error),
+                        "last_error_at": now,
+                        "updated_at": now,
+                    },
+                )
+            except OSError as status_error:
+                print(
+                    f"error: cannot publish BLE status: {status_error}", file=sys.stderr
+                )
         print(f"error: {error}", file=sys.stderr)
         return 1
 

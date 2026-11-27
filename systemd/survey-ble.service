@@ -5,7 +5,9 @@ After=local-fs.target hciuart.service bluetooth.service
 [Service]
 Type=notify
 NotifyAccess=main
+ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime prepare-ble-adapter
 ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect-ble
+ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime restore-ble-adapter
 TimeoutStartSec=30
 TimeoutStopSec=10
 RuntimeDirectory=survey-802.11

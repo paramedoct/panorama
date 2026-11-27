@@ -17,6 +17,33 @@ from system.service import notify_ready
 
 
 class RuntimeCommandTests(unittest.TestCase):
+    def test_ble_adapter_hooks(self) -> None:
+        with (
+            patch("runtime.prepare_ble_adapter") as prepare,
+            patch("runtime.restore_ble_adapter") as restore,
+        ):
+            self.assertEqual(runtime.main(["prepare-ble-adapter"]), 0)
+            self.assertEqual(runtime.main(["restore-ble-adapter"]), 0)
+            prepare.assert_called_once_with()
+            restore.assert_called_once_with()
+
+    def test_ble_preparation_failure_updates_status(self) -> None:
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "runtime.prepare_ble_adapter", side_effect=RuntimeError("adapter busy")
+            ),
+            redirect_stderr(output),
+        ):
+            status_path = Path(directory) / "ble-status.json"
+            with patch("runtime.BLE_STATUS_PATH", status_path):
+                self.assertEqual(runtime.main(["prepare-ble-adapter"]), 1)
+            status = json.loads(status_path.read_text())
+            self.assertFalse(status["running"])
+            self.assertEqual(status["last_error"], "adapter busy")
+        self.assertIn("adapter busy", output.getvalue())
+
     def test_collect_ble_uses_the_ble_database(self) -> None:
         with patch("runtime.BleCollector") as collector:
             self.assertEqual(runtime.main(["collect-ble"]), 0)

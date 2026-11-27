@@ -152,7 +152,11 @@ fi
             "CapabilityBoundingSet=CAP_NET_ADMIN",
             "RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX",
             "ProtectSystem=strict",
+            "ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime "
+            "prepare-ble-adapter",
             "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect-ble",
+            "ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime "
+            "restore-ble-adapter",
             "RuntimeDirectoryPreserve=yes",
             "WantedBy=multi-user.target",
         ):

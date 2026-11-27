@@ -193,10 +193,7 @@ def open_ble_scanner(stop: Event) -> Iterator[BleScanner]:
             _bind_user_channel(sock, 0)
         except OSError as error:
             if error.errno in (errno.EBUSY, errno.EUSERS):
-                raise ScanError(
-                    "hci0 is in use by BlueZ or another process; "
-                    "power off the controller and stop its current owner"
-                ) from error
+                raise ScanError("hci0 is in use by BlueZ or another process") from error
             raise
         scanner = BleScanner(sock)
         scanner.prepare(stop)
