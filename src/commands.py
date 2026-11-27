@@ -10,7 +10,11 @@ from pathlib import Path
 
 from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
 from storage.backup import send_all_backup, send_backup
-from storage.ble_history import list_ble_devices, list_ble_observations
+from storage.ble_history import (
+    list_ble_devices,
+    list_ble_observations,
+    list_bluetooth_devices,
+)
 from storage.history import list_ssids
 from system.status import show_ble_status, show_status
 
@@ -60,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
     scope.add_argument(
         "--all",
         action="store_true",
-        help="send existing Wi-Fi and BLE stores in one archive",
+        help="send existing WLAN and Bluetooth stores in one archive",
     )
 
     history = subparsers.add_parser(
@@ -86,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="TYPE",
         help="public, random, public-identity, random-identity, or 0-255",
     )
+    log.add_parser("bluetooth", help="list Classic and BLE devices together")
     return parser
 
 
@@ -132,10 +137,34 @@ def _show_ble(address: str | None, address_type: int | None) -> int:
     )
     for device in devices:
         at = device.received_at.isoformat(sep=" ", timespec="microseconds")
-        label = _ADDRESS_TYPE_LABELS.get(device.address_type, str(device.address_type))
+        kind = device.address_type
+        label = (
+            _ADDRESS_TYPE_LABELS[kind] if kind in _ADDRESS_TYPE_LABELS else str(kind)
+        )
         print(
             f"{at:<32}  {device.scan_count:>7}  {device.address:<17}  {label:<15}  "
             f"{_printable(device.name)}"
+        )
+    return 0
+
+
+def _show_bluetooth() -> int:
+    devices = list_bluetooth_devices(BLE_DATABASE_PATH)
+    if not devices:
+        print("No Bluetooth devices observed.")
+        return 0
+    print(
+        f"{'RECEIVED AT (UTC)':<32}  {'SCANS':>7}  {'ADDRESS':<17}  "
+        f"{'TRANSPORT':<9}  {'TYPE':<15}  NAME"
+    )
+    for device in devices:
+        at = device.received_at.isoformat(sep=" ", timespec="microseconds")
+        kind = device.address_type
+        transport = "classic" if kind is None else "ble"
+        label = "-" if kind is None else _ADDRESS_TYPE_LABELS.get(kind, str(kind))
+        print(
+            f"{at:<32}  {device.scan_count:>7}  {device.address:<17}  "
+            f"{transport:<9}  {label:<15}  {_printable(device.name)}"
         )
     return 0
 
@@ -162,6 +191,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return send_backup(BLE_DATABASE_PATH)
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "log":
+            if arguments.radio == "bluetooth":
+                return _show_bluetooth()
             if arguments.radio == "ble":
                 return _show_ble(arguments.address, arguments.address_type)
             rows = list_ssids(config.database_path, config.database_layout)

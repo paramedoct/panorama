@@ -12,27 +12,26 @@ from unittest.mock import MagicMock, patch
 
 from collection.ble_scanner import (
     BleScanner,
-    _bind_user_channel,
+    _bind_monitor_channel,
+    _inquiry_reports,
     open_ble_scanner,
     parse_advertising_reports,
 )
 from model import BleLocalName, BleScan, ScanError, ble_local_name
 from storage.ble_database import open_ble_database, save_ble_scan
-from storage.ble_history import list_ble_devices
+from storage.ble_history import list_bluetooth_devices
+
+_ADDRESS = bytes.fromhex("665544332211")
 
 
-def _packet(event: int, data: bytes) -> bytes:
-    return bytes((4, event, len(data))) + data
-
-
-def _complete(opcode: int, status: int = 0) -> bytes:
-    return _packet(0x0E, struct.pack("<BHB", 1, opcode, status))
+def _packet(event: int, data: bytes, *, index: int = 0) -> bytes:
+    return struct.pack("<HHHBB", 3, index, len(data) + 2, event, len(data)) + data
 
 
 def _report(kind: int, address_type: int, data: bytes, rssi: int) -> bytes:
     return (
         bytes((kind, address_type))
-        + bytes.fromhex("665544332211")
+        + _ADDRESS
         + bytes((len(data),))
         + data
         + struct.pack("<b", rssi)
@@ -42,18 +41,17 @@ def _report(kind: int, address_type: int, data: bytes, rssi: int) -> bytes:
 class BleScannerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.sock = MagicMock(spec=socket.socket)
-        self.sock.send.side_effect = len
         self.stop = Event()
         self.scanner = BleScanner(self.sock)
 
-    def test_user_channel_binding_uses_linux_sockaddr(self) -> None:
+    def test_monitor_channel_binding_uses_linux_sockaddr(self) -> None:
         self.sock.fileno.return_value = 42
         with patch("collection.ble_scanner.ctypes.CDLL") as libc:
             bind = libc.return_value.bind
             bind.return_value = 0
-            _bind_user_channel(self.sock, 0)
+            _bind_monitor_channel(self.sock)
             bind.assert_called_once_with(
-                42, struct.pack("=HHH", socket.AF_BLUETOOTH, 0, 1), 6
+                42, struct.pack("=HHH", socket.AF_BLUETOOTH, 0xFFFF, 2), 6
             )
 
     def test_reports_have_reversed_addresses_and_signed_or_missing_rssi(self) -> None:
@@ -72,16 +70,20 @@ class BleScannerTests(unittest.TestCase):
             with self.subTest(malformed=malformed), self.assertRaises(ScanError):
                 parse_advertising_reports(malformed, received_at)
 
-    def test_active_scan_spans_windows_and_retains_name_from_scan_response(
+    def test_mixed_discovery_spans_windows_and_retains_names(
         self,
     ) -> None:
         self.sock.__enter__.return_value = self.sock
         self.sock.recv.side_effect = [
-            _complete(0x0C03),
-            _complete(0x0C01),
-            _complete(0x2001),
-            _complete(0x200B),
-            _complete(0x200C),
+            _packet(
+                0x2F,
+                b"\x01"
+                + _ADDRESS
+                + bytes(7)
+                + b"\xb0"
+                + b"\x04\x08Box".ljust(240, b"\0"),
+            ),
+            _packet(0x22, b"\x01" + _ADDRESS + bytes(7) + b"\xb1", index=1),
             _packet(
                 0x3E,
                 b"\x02\x02"
@@ -91,22 +93,37 @@ class BleScannerTests(unittest.TestCase):
             _packet(0x3E, b"\x02\x01" + _report(4, 0, b"\x04\x08Tag", -66)),
             _packet(0x3E, b"\x02\x01" + _report(0, 0, b"\x02\x01\x06", -65)),
             _packet(0x3E, b"\x02\x01" + _report(0, 0, b"", -50)),
-            _complete(0x200C),
+            _packet(0x07, b"\x00" + _ADDRESS + b"Classic Box".ljust(248, b"\0")),
         ]
         with (
             patch("collection.ble_scanner.socket.socket", return_value=self.sock),
-            patch("collection.ble_scanner._bind_user_channel"),
-            patch("collection.ble_scanner.time.monotonic", return_value=0.0),
+            patch("collection.ble_scanner._bind_monitor_channel"),
+            patch("collection.ble_scanner.discover_bluetooth") as discover,
+            patch(
+                "collection.ble_scanner.time.monotonic",
+                side_effect=[0, 0, 1, 2, 30, 45, 60, 60, 75, 76, 120],
+            ),
             open_ble_scanner(self.stop) as scanner,
         ):
-            with patch(
-                "collection.ble_scanner.time.monotonic",
-                side_effect=[0, 0, 30, 45, 60, 60, 75, 120],
-            ):
-                public, random = scanner.collect(60, self.stop)
-                (next_public,) = scanner.collect(60, self.stop)
-            self.assertEqual(self.sock.send.call_count, 5)
-            self.sock.send.assert_called_with(b"\x01\x0c\x20\x02\x01\x00")
+            first = scanner.collect(60, self.stop)
+            second = scanner.collect(60, self.stop)
+        discover.assert_called_once_with()
+        discover.return_value.__exit__.assert_called_once()
+        self.sock.send.assert_not_called()
+        public, random = first.ble
+        (next_public,) = second.ble
+        (classic,) = first.classic
+        self.assertEqual((classic.address, classic.rssi_dbm), (public.address, -80))
+        self.assertTrue(classic.inquiry_data.startswith(b"\x04\x08Box"))
+        self.assertEqual(
+            first.classic_names,
+            ((classic.address, BleLocalName("Box", complete=False)),),
+        )
+        self.assertEqual(second.classic, ())
+        self.assertEqual(
+            second.classic_names,
+            ((classic.address, BleLocalName("Classic Box", complete=True)),),
+        )
         self.assertEqual(
             (public.advertising_data, public.rssi_dbm), (b"\x02\x01\x06", -65)
         )
@@ -114,26 +131,57 @@ class BleScannerTests(unittest.TestCase):
         self.assertEqual(public.local_name, BleLocalName("Tag", complete=False))
         self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
-        commands = [call.args[0] for call in self.sock.send.call_args_list]
-        self.assertEqual(commands[3], bytes.fromhex("010b200701500050000000"))
-        self.assertEqual(
-            commands[4:], [b"\x01\x0c\x20\x02\x01\x00", b"\x01\x0c\x20\x02\x00\x00"]
-        )
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "ble.sqlite3"
             timestamp = public.received_at.isoformat()
             with open_ble_database(database) as connection:
-                save_ble_scan(
-                    connection,
-                    BleScan(timestamp, timestamp, "success", None, (public, random)),
-                )
+                for batch in (first, second):
+                    save_ble_scan(
+                        connection,
+                        BleScan(
+                            timestamp,
+                            timestamp,
+                            "success",
+                            None,
+                            batch.ble,
+                            batch.classic,
+                            batch.classic_names,
+                        ),
+                    )
             self.assertEqual(
                 {
                     device.address_type: device.name
-                    for device in list_ble_devices(database)
+                    for device in list_bluetooth_devices(database)
                 },
-                {0: "Tag", 1: ""},
+                {0: "Tag", 1: "", None: "Classic Box"},
             )
+
+    def test_legacy_scan_response_in_extended_report(self) -> None:
+        prefix = b"\x1b\x00\x01" + _ADDRESS + bytes(4) + b"\xd4" + bytes(9)
+        data = b"\x04\x09Tag"
+        reports = parse_advertising_reports(
+            b"\x0d\x01" + prefix + bytes([len(data)]) + data, datetime.now(UTC)
+        )
+        (report,) = reports
+        self.assertEqual((report.address_type, report.advertising_type), (1, 4))
+        self.assertEqual((report.rssi_dbm, report.advertising_data), (-44, data))
+        self.assertEqual(report.local_name, BleLocalName("Tag", complete=True))
+
+    def test_inquiry_with_and_without_rssi(self) -> None:
+        received_at = datetime.now(UTC)
+        for event, fields, expected in (
+            (0x02, bytes(8), None),
+            (0x22, bytes(7) + b"\xc4", -60),
+            (0x22, bytes(8) + b"\xc4", -60),
+        ):
+            with self.subTest(event=event, fields=fields):
+                payload = b"\x02" + _ADDRESS + fields + bytes(6) + fields
+                first, second = _inquiry_reports(event, payload, received_at)
+                self.assertEqual(first.address, "11:22:33:44:55:66")
+                self.assertEqual(second.address, "00:00:00:00:00:00")
+                self.assertEqual(
+                    (first.rssi_dbm, second.rssi_dbm), (expected, expected)
+                )
 
     def test_local_name_handles_utf8_padding_and_invalid_names(self) -> None:
         utf8_name = "\u2605 Tag".encode()
@@ -154,60 +202,46 @@ class BleScannerTests(unittest.TestCase):
                     BleLocalName("Tag", complete=False),
                 )
 
-    def test_command_timeout_and_rejection(self) -> None:
-        for status in ("timeout", "failed"):
-            self.sock.recv.side_effect = [TimeoutError(), _complete(0x0C03, 0x0C)]
-            times = [0, 1, 2] if status == "timeout" else [0, 0, 0]
+    def test_monitor_reports_controller_loss(self) -> None:
+        for packet in (struct.pack("<HHH", 9, 0, 0), _packet(0x10, b"\x01")):
+            self.sock.recv.return_value = packet
             with (
-                self.subTest(status=status),
-                patch("collection.ble_scanner.time.monotonic", side_effect=times),
+                self.subTest(packet=packet),
                 self.assertRaises(ScanError) as raised,
             ):
-                self.scanner.prepare(self.stop)
-            self.assertEqual(raised.exception.status, status)
+                self.scanner.collect(60, self.stop)
+            self.assertEqual(raised.exception.status, "failed")
 
-    def test_interrupted_scan_disables_and_releases_controller(self) -> None:
+    def test_interrupted_scan_closes_discovery_and_monitor(self) -> None:
         self.sock.__enter__.return_value = self.sock
-        replies = iter(
-            [
-                _complete(0x0C03),
-                _complete(0x0C01),
-                _complete(0x2001),
-                _complete(0x200B),
-                _complete(0x200C),
-                _packet(0x3E, b"\x02\x01" + _report(0, 0, b"", -55)),
-                _complete(0x200C),
-            ]
-        )
 
         def receive(size: int) -> bytes:
-            reply = next(replies)
-            if reply[1] == 0x3E:
-                self.stop.set()
-            return reply
+            self.stop.set()
+            return _packet(0x3E, b"\x02\x01" + _report(0, 0, b"", -55))
 
         self.sock.recv.side_effect = receive
         with (
             patch("collection.ble_scanner.socket.socket", return_value=self.sock),
-            patch("collection.ble_scanner._bind_user_channel"),
+            patch("collection.ble_scanner._bind_monitor_channel"),
+            patch("collection.ble_scanner.discover_bluetooth") as discover,
             self.assertRaises(ScanError) as raised,
             open_ble_scanner(self.stop) as scanner,
         ):
             scanner.collect(60, self.stop)
         self.assertEqual(raised.exception.status, "cancelled")
-        self.sock.send.assert_called_with(b"\x01\x0c\x20\x02\x00\x00")
+        discover.return_value.__exit__.assert_called_once()
         self.sock.__exit__.assert_called_once()
 
-    def test_busy_adapter_reports_owner_and_closes_socket(self) -> None:
+    def test_monitor_binding_failure_closes_socket(self) -> None:
         self.sock.__enter__.return_value = self.sock
         with (
             patch("collection.ble_scanner.socket.socket", return_value=self.sock),
             patch(
-                "collection.ble_scanner._bind_user_channel",
-                side_effect=OSError(errno.EBUSY, "busy"),
+                "collection.ble_scanner._bind_monitor_channel",
+                side_effect=OSError(errno.EPERM, "Operation not permitted"),
             ),
-            self.assertRaisesRegex(ScanError, "hci0 is in use by BlueZ"),
+            self.assertRaises(PermissionError),
             open_ble_scanner(self.stop),
         ):
-            self.fail("busy adapter was opened")
+            self.fail("monitor was opened")
         self.sock.__exit__.assert_called_once()

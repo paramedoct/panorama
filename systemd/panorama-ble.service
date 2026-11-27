@@ -1,5 +1,6 @@
 [Unit]
-Description=Bluetooth Low Energy survey collector
+Description=Bluetooth Classic and Low Energy survey collector
+Requires=bluetooth.service
 After=local-fs.target hciuart.service bluetooth.service
 
 [Service]
@@ -18,8 +19,8 @@ StateDirectoryMode=0750
 User=root
 Group=root
 UMask=0027
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

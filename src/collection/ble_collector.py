@@ -9,7 +9,7 @@ from threading import Event
 
 from collection.ble_scanner import BleScanner, open_ble_scanner
 from collection.collector import Clock, SystemClock
-from model import BleReport, BleScan, ScanError, ScanStatus
+from model import BleScan, BluetoothReports, ScanError, ScanStatus
 from storage.ble_database import open_ble_database, save_ble_scan
 from system.status import write_status
 
@@ -55,7 +55,7 @@ class BleCollector:
         started_at = self.clock.timestamp()
         status: ScanStatus = "success"
         error = None
-        reports: tuple[BleReport, ...] = ()
+        reports = BluetoothReports()
         try:
             remaining_s = max(0.0, (deadline_ms - self.clock.monotonic_ms()) / 1_000)
             reports = scanner.collect(remaining_s, self.stop)
@@ -64,8 +64,16 @@ class BleCollector:
         except OSError as failure:
             status, error = "failed", str(failure)
         if error is not None and status != "cancelled":
-            _LOG.warning("BLE scan %s: %s", status, error)
-        return BleScan(started_at, self.clock.timestamp(), status, error, reports)
+            _LOG.warning("Bluetooth scan %s: %s", status, error)
+        return BleScan(
+            started_at,
+            self.clock.timestamp(),
+            status,
+            error,
+            reports.ble,
+            reports.classic,
+            reports.classic_names,
+        )
 
     def run(self, *, ready: Callable[[], None] | None = None) -> None:
         try:
@@ -107,7 +115,8 @@ class BleCollector:
                             last_scan_id=scan_id,
                             last_scan_at=scan.finished_at,
                             last_scan_status=scan.status,
-                            last_observation_count=len(scan.reports),
+                            last_observation_count=len(scan.reports)
+                            + len(scan.classic_reports),
                         )
                         if scan.error is not None:
                             self._record_error(scan.error)
@@ -129,4 +138,4 @@ class BleCollector:
             try:
                 self._publish()
             except OSError:
-                _LOG.exception("cannot publish final BLE status")
+                _LOG.exception("cannot publish final Bluetooth status")

@@ -39,6 +39,21 @@ CREATE TABLE IF NOT EXISTS advertised_name (
     complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
     PRIMARY KEY (address_type, address)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS classic_observation (
+    scan_id INTEGER NOT NULL REFERENCES scan(id),
+    address TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    rssi_dbm INTEGER,
+    inquiry_data BLOB NOT NULL,
+    PRIMARY KEY (scan_id, address)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS classic_observation_address
+    ON classic_observation (address, received_at);
+CREATE TABLE IF NOT EXISTS classic_name (
+    address TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    complete INTEGER NOT NULL CHECK (complete IN (0, 1))
+) STRICT, WITHOUT ROWID;
 """
 
 _UPSERT_NAME = """
@@ -145,6 +160,38 @@ def save_ble_scan(connection: sqlite3.Connection, scan: BleScan) -> int:
                     name := report.local_name or ble_local_name(report.advertising_data)
                 )
                 is not None
+            ),
+        )
+        connection.executemany(
+            """
+            INSERT INTO classic_observation (
+                scan_id, address, received_at, rssi_dbm, inquiry_data
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                (
+                    scan_id,
+                    report.address,
+                    report.received_at.astimezone(UTC).isoformat(
+                        timespec="microseconds"
+                    ),
+                    report.rssi_dbm,
+                    report.inquiry_data,
+                )
+                for report in scan.classic_reports
+            ),
+        )
+        connection.executemany(
+            """
+            INSERT INTO classic_name (address, name, complete) VALUES (?, ?, ?)
+            ON CONFLICT (address) DO UPDATE SET
+                name = excluded.name,
+                complete = excluded.complete
+            WHERE excluded.complete >= classic_name.complete
+            """,
+            (
+                (address, name.text, name.complete)
+                for address, name in scan.classic_names
             ),
         )
     return scan_id

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from model import BleLocalName, BleReport, BleScan
+from model import BleLocalName, BleReport, BleScan, ClassicReport
 from storage.ble_database import open_ble_database, save_ble_scan
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
@@ -59,6 +59,39 @@ class BleHistoryTests(unittest.TestCase):
         with redirect_stdout(output):
             self.assertEqual(commands.main(["log", "ble", *arguments]), 0)
         return output.getvalue()
+
+    def _bluetooth_log(self) -> str:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(commands.main(["log", "bluetooth"]), 0)
+        return output.getvalue()
+
+    def test_combined_history_distinguishes_classic_and_ble_at_same_address(
+        self,
+    ) -> None:
+        self._seed()
+        at = datetime(2026, 1, 4, tzinfo=UTC)
+        with open_ble_database(self.database) as connection:
+            save_ble_scan(
+                connection,
+                BleScan(
+                    at.isoformat(),
+                    at.isoformat(),
+                    "success",
+                    None,
+                    (),
+                    (ClassicReport(_ADDRESS, at, -60, b""),),
+                    ((_ADDRESS, BleLocalName("Classic Speaker", complete=True)),),
+                ),
+            )
+        header, classic, _, public, random = self._bluetooth_log().splitlines()
+        self.assertIn("TRANSPORT", header)
+        self.assertEqual(
+            classic.split()[2:], ["1", _ADDRESS, "classic", "-", "Classic", "Speaker"]
+        )
+        self.assertEqual(public.split()[2:], ["2", _ADDRESS, "ble", "public", "Alpha"])
+        self.assertEqual(random.split()[2:], ["1", _ADDRESS, "ble", "random"])
+        self.assertNotIn("Classic Speaker", self._log())
 
     def test_list_shows_recent_devices_by_address_type_with_names_and_counts(
         self,
@@ -119,8 +152,15 @@ class BleHistoryTests(unittest.TestCase):
             )
         with closing(sqlite3.connect(self.database)) as connection:
             connection.execute("DROP TABLE advertised_name")
+            connection.execute("DROP TABLE classic_observation")
+            connection.execute("DROP TABLE classic_name")
             connection.execute("PRAGMA user_version = 0")
         before = self._log()
+        combined_before = self._bluetooth_log()
+        self.assertEqual(
+            combined_before.splitlines()[1].split()[2:],
+            ["3", _ADDRESS, "ble", "public", "Alpha"],
+        )
         self.assertEqual(
             before.splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Alpha"]
         )
@@ -132,6 +172,7 @@ class BleHistoryTests(unittest.TestCase):
                 [("Alpha",)],
             )
         self.assertEqual(self._log(), before)
+        self.assertEqual(self._bluetooth_log(), combined_before)
 
     def test_both_filters_are_required_and_validated(self) -> None:
         for options, error in (

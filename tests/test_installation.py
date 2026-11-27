@@ -145,7 +145,8 @@ fi
         for directive in (
             "Type=notify",
             "NotifyAccess=main",
-            "CapabilityBoundingSet=CAP_NET_ADMIN",
+            "Requires=bluetooth.service",
+            "CapabilityBoundingSet=CAP_NET_RAW",
             "RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX",
             "ProtectSystem=strict",
             "ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-ble-adapter",

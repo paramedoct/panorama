@@ -4,6 +4,8 @@ import json
 import logging
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from config import RUNTIME_DIRECTORY
@@ -11,12 +13,45 @@ from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
 _STATE_PATH = RUNTIME_DIRECTORY / "ble-adapter-state.json"
-_ADAPTER_PROPERTIES = (
-    "org.bluez",
-    "/org/bluez/hci0",
-    "org.freedesktop.DBus.Properties",
-)
-_POWER_PROPERTY = ("org.bluez.Adapter1", "Powered")
+_BLUEZ = "org.bluez"
+_ADAPTER_PATH = "/org/bluez/hci0"
+_ADAPTER_INTERFACE = "org.bluez.Adapter1"
+_ADAPTER_PROPERTIES = (_BLUEZ, _ADAPTER_PATH, "org.freedesktop.DBus.Properties")
+_POWER_PROPERTY = (_ADAPTER_INTERFACE, "Powered")
+
+
+@contextmanager
+def discover_bluetooth() -> Iterator[None]:
+    try:
+        import dbus  # type: ignore[import-untyped]
+    except ImportError as error:
+        raise RuntimeError("Bluetooth discovery requires python3-dbus") from error
+
+    try:
+        bus = dbus.SystemBus(private=True)
+    except dbus.DBusException as error:
+        raise RuntimeError(f"cannot open the system bus: {error}") from error
+
+    # BlueZ associates discovery with this client's connection.
+    with closing(bus):
+        try:
+            proxy = bus.get_object(_BLUEZ, _ADAPTER_PATH, introspect=False)
+            adapter = dbus.Interface(proxy, _ADAPTER_INTERFACE)
+            adapter.SetDiscoveryFilter(
+                dbus.Dictionary({"Transport": "auto"}, signature="sv"), timeout=5
+            )
+            adapter.StartDiscovery(timeout=5)
+        except dbus.DBusException as error:
+            raise RuntimeError(
+                f"cannot start hci0 discovery through BlueZ: {error}"
+            ) from error
+        try:
+            yield
+        finally:
+            try:
+                adapter.StopDiscovery(timeout=3)
+            except dbus.DBusException as error:
+                _LOG.warning("cannot stop hci0 discovery through BlueZ: %s", error)
 
 
 def _busctl(*arguments: str, timeout: float = 3) -> str:
@@ -39,7 +74,7 @@ def _boolean(value: str) -> bool:
 
 
 def _adapter_property(method: str, signature: str, *values: str) -> str:
-    # BlueZ may still be registering hci0 or applying its power policy after close.
+    # BlueZ may still be registering hci0 or applying its power policy.
     deadline = time.monotonic() + 6
     while True:
         try:
@@ -77,21 +112,13 @@ def restore_ble_adapter(state_path: Path = _STATE_PATH) -> None:
 
 def prepare_ble_adapter(state_path: Path = _STATE_PATH) -> None:
     restore_ble_adapter(state_path)
-    owner = _busctl(
-        "org.freedesktop.DBus",
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "NameHasOwner",
-        "s",
-        "org.bluez",
-    )
-    if not _boolean(owner):
-        return
     response = _adapter_property("Get", "ss")
     if not response.startswith("v "):
         raise RuntimeError(f"unexpected hci0 power property: {response!r}")
     powered = _boolean(response.removeprefix("v "))
+    if powered:
+        return
     # Save before making changes so ExecStopPost also covers a failed startup.
     write_status(state_path, {"powered": powered})
-    _adapter_property("Set", "ssv", "b", "false")
-    _LOG.info("prepared hci0 for BLE collection")
+    _adapter_property("Set", "ssv", "b", "true")
+    _LOG.info("powered on hci0 for Bluetooth discovery")

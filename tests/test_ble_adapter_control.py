@@ -5,9 +5,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from system.bluetooth import prepare_ble_adapter, restore_ble_adapter
+from system.bluetooth import (
+    discover_bluetooth,
+    prepare_ble_adapter,
+    restore_ble_adapter,
+)
 
 _POWER_COMMAND = [
     "busctl",
@@ -31,46 +35,36 @@ class BleAdapterControlTests(unittest.TestCase):
         self.state_path = Path(directory) / "ble-adapter-state.json"
 
     def test_restore_original_power_after_stop(self) -> None:
-        for powered in ("true", "false"):
-            with (
-                self.subTest(powered=powered),
-                patch(
-                    "system.bluetooth.subprocess.run",
-                    side_effect=[
-                        _result("b true"),
-                        _result(f"v b {powered}"),
-                        _result(),
-                        _result(),
-                    ],
-                ) as run,
-            ):
-                prepare_ble_adapter(self.state_path)
-                self.assertEqual(
-                    json.loads(self.state_path.read_text()),
-                    {"powered": powered == "true"},
-                )
-                restore_ble_adapter(self.state_path)
-                self.assertFalse(self.state_path.exists())
-                restore_ble_adapter(self.state_path)
-                self.assertEqual(
-                    [call.args[0] for call in run.call_args_list[1:]],
-                    [
-                        [*_POWER_COMMAND, "Get", "ss", *_PROPERTY],
-                        [*_POWER_COMMAND, "Set", "ssv", *_PROPERTY, "b", "false"],
-                        [*_POWER_COMMAND, "Set", "ssv", *_PROPERTY, "b", powered],
-                    ],
-                )
-
-    def test_inactive_bluez_is_left_inactive(self) -> None:
         with patch(
-            "system.bluetooth.subprocess.run", return_value=_result("b false")
+            "system.bluetooth.subprocess.run",
+            side_effect=[_result("v b false"), _result(), _result()],
+        ) as run:
+            prepare_ble_adapter(self.state_path)
+            self.assertEqual(
+                json.loads(self.state_path.read_text()), {"powered": False}
+            )
+            restore_ble_adapter(self.state_path)
+            self.assertFalse(self.state_path.exists())
+            restore_ble_adapter(self.state_path)
+            self.assertEqual(
+                [call.args[0] for call in run.call_args_list],
+                [
+                    [*_POWER_COMMAND, "Get", "ss", *_PROPERTY],
+                    [*_POWER_COMMAND, "Set", "ssv", *_PROPERTY, "b", "true"],
+                    [*_POWER_COMMAND, "Set", "ssv", *_PROPERTY, "b", "false"],
+                ],
+            )
+
+    def test_powered_adapter_stays_powered(self) -> None:
+        with patch(
+            "system.bluetooth.subprocess.run", return_value=_result("v b true")
         ) as run:
             prepare_ble_adapter(self.state_path)
             restore_ble_adapter(self.state_path)
             self.assertFalse(self.state_path.exists())
             run.assert_called_once()
             self.assertEqual(
-                run.call_args.args[0][-3:], ["NameHasOwner", "s", "org.bluez"]
+                run.call_args.args[0], [*_POWER_COMMAND, "Get", "ss", *_PROPERTY]
             )
 
     def test_partial_startup_and_failed_restore_keep_recovery_state(self) -> None:
@@ -79,8 +73,7 @@ class BleAdapterControlTests(unittest.TestCase):
             patch(
                 "system.bluetooth.subprocess.run",
                 side_effect=[
-                    _result("b true"),
-                    _result("v b true"),
+                    _result("v b false"),
                     failure,
                     failure,
                     _result(),
@@ -116,3 +109,39 @@ class BleAdapterControlTests(unittest.TestCase):
             restore_ble_adapter(self.state_path)
             self.assertEqual(run.call_count, 3)
         self.assertFalse(self.state_path.exists())
+
+    def test_mixed_discovery_uses_one_client_until_exit(self) -> None:
+        dbus = MagicMock()
+        adapter = dbus.Interface.return_value
+        bus = dbus.SystemBus.return_value
+        with patch.dict("sys.modules", {"dbus": dbus}), discover_bluetooth():
+            dbus.SystemBus.assert_called_once_with(private=True)
+            bus.get_object.assert_called_once_with(
+                "org.bluez", "/org/bluez/hci0", introspect=False
+            )
+            dbus.Dictionary.assert_called_once_with(
+                {"Transport": "auto"}, signature="sv"
+            )
+            adapter.SetDiscoveryFilter.assert_called_once_with(
+                dbus.Dictionary.return_value, timeout=5
+            )
+            adapter.StartDiscovery.assert_called_once_with(timeout=5)
+            adapter.StopDiscovery.assert_not_called()
+            bus.close.assert_not_called()
+        adapter.StopDiscovery.assert_called_once_with(timeout=3)
+        bus.close.assert_called_once()
+
+    def test_failed_discovery_start_closes_client(self) -> None:
+        dbus = MagicMock(DBusException=RuntimeError)
+        adapter = dbus.Interface.return_value
+        adapter.StartDiscovery.side_effect = RuntimeError("adapter is not ready")
+        with (
+            patch.dict("sys.modules", {"dbus": dbus}),
+            self.assertRaisesRegex(
+                RuntimeError, "cannot start hci0 discovery.*not ready"
+            ),
+            discover_bluetooth(),
+        ):
+            self.fail("discovery started")
+        adapter.StopDiscovery.assert_not_called()
+        dbus.SystemBus.return_value.close.assert_called_once()

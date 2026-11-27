@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 from collection.ble_collector import BleCollector
 from collection.ble_scanner import BleScanner
 from config import BLE_DATABASE_PATH
-from model import BleReport, BleScan, ScanError
+from model import BleReport, BleScan, BluetoothReports, ClassicReport, ScanError
 from storage.ble_database import open_ble_database, save_ble_scan
 from tests.test_collector import FakeClock
 
@@ -38,18 +38,21 @@ class BleCollectorTests(unittest.TestCase):
 
         durations: list[float] = []
 
-        def collect(duration_s: float, stop: Event) -> tuple[BleReport, ...]:
+        def collect(duration_s: float, stop: Event) -> BluetoothReports:
             starts.append(clock.now)
             durations.append(duration_s)
             match len(starts):
                 case 1:
                     clock.now += round(duration_s * 1_000)
-                    return ()
+                    return BluetoothReports()
                 case 2:
                     clock.now += round(duration_s * 1_000)
-                    return (
-                        BleReport(0, address, received_at, 0, -80, b"public"),
-                        BleReport(1, address, received_at, 2, None, b"random"),
+                    return BluetoothReports(
+                        (
+                            BleReport(0, address, received_at, 0, -80, b"public"),
+                            BleReport(1, address, received_at, 2, None, b"random"),
+                        ),
+                        (ClassicReport(address, received_at, -60, b"classic"),),
                     )
                 case 3:
                     clock.now += 10_000
@@ -94,6 +97,13 @@ class BleCollectorTests(unittest.TestCase):
             self.assertEqual(state["last_scan_status"], "cancelled")
             self.assertEqual(state["last_error"], "signal")
             with closing(sqlite3.connect(database)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT scan_id, address, rssi_dbm, inquiry_data "
+                        "FROM classic_observation"
+                    ).fetchall(),
+                    [(2, address, -60, b"classic")],
+                )
                 self.assertEqual(
                     connection.execute(
                         "SELECT finished_at, status, error FROM scan ORDER BY id"

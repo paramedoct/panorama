@@ -49,6 +49,14 @@ class BleLocalName:
     complete: bool
 
 
+def bluetooth_name(raw: bytes) -> str:
+    try:
+        name = raw.rstrip(b"\0").decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return name if name.strip() and name.isprintable() and "\ufffd" not in name else ""
+
+
 def ble_local_name(data: bytes) -> BleLocalName | None:
     shortened = None
     offset = 0
@@ -62,11 +70,8 @@ def ble_local_name(data: bytes) -> BleLocalName | None:
         offset = end
         if kind not in (0x08, 0x09):
             continue
-        try:
-            name = raw.rstrip(b"\0").decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        if not name.strip() or not name.isprintable() or "\ufffd" in name:
+        name = bluetooth_name(raw)
+        if not name:
             continue
         if kind == 0x09:
             return BleLocalName(name, complete=True)
@@ -86,9 +91,26 @@ class BleReport:
 
 
 @dataclass(frozen=True)
+class ClassicReport:
+    address: str
+    received_at: datetime
+    rssi_dbm: int | None
+    inquiry_data: bytes
+
+
+@dataclass(frozen=True)
+class BluetoothReports:
+    ble: tuple[BleReport, ...] = ()
+    classic: tuple[ClassicReport, ...] = ()
+    classic_names: tuple[tuple[str, BleLocalName], ...] = ()
+
+
+@dataclass(frozen=True)
 class BleScan:
     started_at: str
     finished_at: str
     status: ScanStatus
     error: str | None
     reports: tuple[BleReport, ...]
+    classic_reports: tuple[ClassicReport, ...] = ()
+    classic_names: tuple[tuple[str, BleLocalName], ...] = ()
