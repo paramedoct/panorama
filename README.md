@@ -1,5 +1,5 @@
-## SURVEY-802.11
-- Access protections
-- Radio properties
-- Wireless infrastructure nodes ( IEEE 802.11 )
+## PANORAMA
+- Received signal strength indication ( RSSI )
+- Access points
+- Bluetooth peripherals
 <br></br>
