@@ -57,7 +57,6 @@ all:
 	if [ "$$was_active" = true ]; then
 	  systemctl start survey-802.11.service
 	fi
-	echo "installed; run: sudo systemctl enable --now survey-802.11.service survey-802.11-indicator.service"
 
 clean:
 	@if [ "$$(id -u)" -ne 0 ]; then
