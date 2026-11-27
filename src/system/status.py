@@ -103,10 +103,17 @@ def _print_status(payload: dict[str, object]) -> None:
     last_scan = payload["last_scan"]
     if isinstance(last_scan, dict):
         observations = last_scan.get("observations")
-        suffix = f", {observations} observations" if observations is not None else ""
-        print(f"last scan: {last_scan['status']} at {last_scan['at']}{suffix}")
+        if last_scan["status"] == "success":
+            result = (
+                f"{observations} observations"
+                if type(observations) is int
+                else "success"
+            )
+        else:
+            result = "1 failed"
+        print(f"scan: {last_scan['at']}, {result}")
     else:
-        print("last scan: unavailable")
+        print("scan: unavailable")
     log = payload["log"]
     if isinstance(log, dict):
         print(f"log: {log['successful']} successful, {log['failed']} failed")

@@ -16,7 +16,7 @@ from config import AppConfig
 from model import Observation
 from storage.database import Storage
 from storage.history import summarize
-from system.status import _format_bytes, show_status, write_status
+from system.status import _format_bytes, _print_status, show_status, write_status
 from tests.helpers import sample_scan
 
 
@@ -27,6 +27,33 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(_format_bytes(1024), "1.0 KiB")
         self.assertEqual(_format_bytes(1536), "1.5 KiB")
         self.assertEqual(_format_bytes(5 * 1024**3), "5.0 GiB")
+
+    def test_scan_output_shows_observations_or_failure(self) -> None:
+        for last_scan, expected in (
+            (
+                {
+                    "at": "2026-11-27T04:10:00+00:00",
+                    "status": "success",
+                    "observations": 12,
+                },
+                "scan: 2026-11-27T04:10:00+00:00, 12 observations",
+            ),
+            (
+                {"at": "2026-11-27T04:10:00+00:00", "status": "timeout"},
+                "scan: 2026-11-27T04:10:00+00:00, 1 failed",
+            ),
+        ):
+            output = io.StringIO()
+            with self.subTest(status=last_scan["status"]), redirect_stdout(output):
+                _print_status(
+                    {
+                        "service": "active",
+                        "last_scan": last_scan,
+                        "log": None,
+                        "storage": {"used_bytes": 0, "free_bytes": 0},
+                    }
+                )
+            self.assertEqual(output.getvalue().splitlines()[1], expected)
 
     def test_status_output_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -67,7 +94,7 @@ class ReportingTests(unittest.TestCase):
                     self.assertEqual(
                         output.getvalue(),
                         "service: inactive\n"
-                        "last scan: unavailable\n"
+                        "scan: unavailable\n"
                         "log: unavailable\n"
                         "storage: 0 B used, 123 B free\n",
                     )
