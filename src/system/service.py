@@ -4,7 +4,8 @@ import os
 import socket
 import subprocess
 
-SERVICE_NAME = "panorama-wlan.service"
+WLAN_SERVICE_NAME = "panorama-wlan.service"
+BLE_SERVICE_NAME = "panorama-ble.service"
 
 
 def notify_ready() -> None:
@@ -18,13 +19,13 @@ def notify_ready() -> None:
         channel.sendto(b"READY=1", address)
 
 
-def service_status() -> dict[str, str]:
+def service_status(unit: str = WLAN_SERVICE_NAME) -> dict[str, str]:
     try:
         result = subprocess.run(
             [
                 "systemctl",
                 "show",
-                SERVICE_NAME,
+                unit,
                 "--no-pager",
                 "--property=LoadState,ActiveState,SubState,UnitFileState,ExecMainStatus",
             ],

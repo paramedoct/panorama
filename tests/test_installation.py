@@ -76,7 +76,7 @@ fi
             self.assertNotIn("systemctl stop", history)
             self.assertIn("pip install --quiet", history)
             self.assertIn("--no-build-isolation --no-deps --no-index", history)
-            data = destination / "var/lib/panorama/db.sqlite3"
+            data = destination / "var/lib/panorama/wlan.sqlite3"
             data.parent.mkdir(parents=True)
             data.write_bytes(b"retained database")
             ble_data = data.with_name("ble.sqlite3")

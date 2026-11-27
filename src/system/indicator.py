@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Literal
 
-from system.service import SERVICE_NAME
+from system.service import WLAN_SERVICE_NAME
 
 _LOG = logging.getLogger(__name__)
 Mode = Literal["normal", "abnormal", "default"]
@@ -51,7 +51,7 @@ def sample(status_path: Path, boot_id: str) -> Mode:
         [
             "systemctl",
             "show",
-            SERVICE_NAME,
+            WLAN_SERVICE_NAME,
             "--no-pager",
             "--property=ActiveState,Result,InvocationID",
         ],

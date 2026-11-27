@@ -7,9 +7,9 @@ from storage.database import Layout
 
 STATE_DIRECTORY = Path("/var/lib/panorama")
 RUNTIME_DIRECTORY = Path("/run/panorama")
-DATABASE_PATH = STATE_DIRECTORY / "db.sqlite3"
+WLAN_DATABASE_PATH = STATE_DIRECTORY / "wlan.sqlite3"
 BLE_DATABASE_PATH = STATE_DIRECTORY / "ble.sqlite3"
-STATUS_PATH = RUNTIME_DIRECTORY / "status.json"
+WLAN_STATUS_PATH = RUNTIME_DIRECTORY / "wlan-status.json"
 BLE_STATUS_PATH = RUNTIME_DIRECTORY / "ble-status.json"
 
 
@@ -18,7 +18,7 @@ class AppConfig:
     device: str = "wlan0"
     interval_s: int = 60
     timeout_s: int = 20
-    database_path: Path = DATABASE_PATH
+    database_path: Path = WLAN_DATABASE_PATH
     database_layout: Layout = "single"
 
 

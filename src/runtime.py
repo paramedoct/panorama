@@ -12,7 +12,7 @@ from threading import Event
 from collection.ble_collector import BleCollector
 from collection.collector import Collector, SystemClock, shutdown_signals
 from collection.scanner import IwScanner
-from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, STATUS_PATH
+from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
 from system.bluetooth import prepare_ble_adapter, restore_ble_adapter
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
@@ -24,7 +24,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m runtime")
     subparsers = parser.add_subparsers(dest="command", required=True)
     collector = subparsers.add_parser("collect")
-    collector.add_argument("--status-path", type=Path, default=STATUS_PATH)
+    collector.add_argument("--status-path", type=Path, default=WLAN_STATUS_PATH)
     ble_collector = subparsers.add_parser("collect-ble")
     ble_collector.add_argument("--status-path", type=Path, default=BLE_STATUS_PATH)
     subparsers.add_parser("prepare-interface")
@@ -32,7 +32,7 @@ def _parser() -> argparse.ArgumentParser:
     subparsers.add_parser("prepare-ble-adapter")
     subparsers.add_parser("restore-ble-adapter")
     indicator = subparsers.add_parser("indicate-status")
-    indicator.add_argument("--status-path", type=Path, default=STATUS_PATH)
+    indicator.add_argument("--status-path", type=Path, default=WLAN_STATUS_PATH)
     return parser
 
 

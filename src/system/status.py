@@ -59,13 +59,13 @@ def _storage_status(config: AppConfig) -> dict[str, int]:
     }
 
 
-def _read_runtime(config: AppConfig, status_path: Path) -> dict[str, object]:
+def _read_runtime(database_path: Path, status_path: Path) -> dict[str, object]:
     try:
         value = json.loads(status_path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
             raise ValueError("runtime status must be an object")
         runtime: dict[str, object] = cast(dict[str, object], value)
-        if runtime.get("database_path") != str(config.database_path):
+        if runtime.get("database_path") != str(database_path):
             raise ValueError("runtime status describes a different database")
         return runtime
     except (OSError, ValueError):
@@ -129,7 +129,7 @@ def _print_status(payload: dict[str, object]) -> None:
 
 
 def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
-    runtime = _read_runtime(config, status_path)
+    runtime = _read_runtime(config.database_path, status_path)
     history = summarize(config.database_path, config.database_layout)
     service_state = service.service_status().get("ActiveState") or "unknown"
     summary: dict[str, object] = {
@@ -147,4 +147,37 @@ def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
         print(json.dumps(summary, sort_keys=True))
     else:
         _print_status(summary)
+    return 0
+
+
+def show_ble_status(database_path: Path, status_path: Path, as_json: bool) -> int:
+    runtime = _read_runtime(database_path, status_path)
+    service_state = service.service_status(service.BLE_SERVICE_NAME)
+    active = service_state.get("ActiveState") or "unknown"
+    scan = None
+    if runtime.get("last_scan_id") is not None:
+        scan = {
+            "at": runtime.get("last_scan_at"),
+            "status": runtime.get("last_scan_status"),
+            "observations": runtime.get("last_observation_count"),
+        }
+    error = runtime.get("last_error")
+    if as_json:
+        print(
+            json.dumps(
+                {"service": active, "last_scan": scan, "last_error": error},
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    print(f"service: {active}")
+    if scan is None:
+        print("scan: unavailable")
+    elif scan["status"] == "success":
+        print(f"scan: {scan['at']}, {scan['observations']} observations")
+    else:
+        print(f"scan: {scan['at']}, {scan['status']}")
+    if error:
+        print(f"last error: {error}")
     return 0

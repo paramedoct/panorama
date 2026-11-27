@@ -1,12 +1,22 @@
 from __future__ import annotations
 
+import io
+import json
 import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from config import BLE_DATABASE_PATH, CONFIG, AppConfig
+from config import (
+    BLE_DATABASE_PATH,
+    BLE_STATUS_PATH,
+    CONFIG,
+    WLAN_STATUS_PATH,
+    AppConfig,
+)
 from system import service
 
 
@@ -15,7 +25,10 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(CONFIG.device, "wlan0")
         self.assertEqual(CONFIG.interval_s, 60)
         self.assertEqual(CONFIG.timeout_s, 20)
-        self.assertEqual(CONFIG.database_path, Path("/var/lib/panorama/db.sqlite3"))
+        self.assertEqual(CONFIG.database_path, Path("/var/lib/panorama/wlan.sqlite3"))
+        self.assertEqual(BLE_DATABASE_PATH, Path("/var/lib/panorama/ble.sqlite3"))
+        self.assertEqual(WLAN_STATUS_PATH, Path("/run/panorama/wlan-status.json"))
+        self.assertEqual(BLE_STATUS_PATH, Path("/run/panorama/ble-status.json"))
         self.assertEqual(CONFIG.database_layout, "single")
 
     def test_removed_actions_are_not_cli_commands(self) -> None:
@@ -45,6 +58,20 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(commands.main(["backup"]), 7)
             backup.assert_called_once_with(config.database_path, layout="single")
+            backup.reset_mock()
+            self.assertEqual(commands.main(["backup", "wlan"]), 7)
+            backup.assert_called_once_with(config.database_path, layout="single")
+            backup.reset_mock()
+            self.assertEqual(commands.main(["backup", "ble"]), 7)
+            backup.assert_called_once_with(BLE_DATABASE_PATH)
+
+    def test_backup_all_rejects_an_explicit_radio(self) -> None:
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            commands.main(["backup", "ble", "--all"])
+        self.assertEqual(raised.exception.code, 2)
 
     def test_all_backup_uses_both_source_databases_and_returns_transfer_status(
         self,
@@ -61,6 +88,69 @@ class CommandTests(unittest.TestCase):
             backup.assert_called_once_with(
                 config.database_path, BLE_DATABASE_PATH, layout="monthly"
             )
+
+    def test_log_accepts_explicit_wlan_target(self) -> None:
+        output = io.StringIO()
+        with (
+            patch("commands.list_ssids", return_value=[]) as history,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(commands.main(["log", "wlan"]), 0)
+            history.assert_called_once_with(
+                CONFIG.database_path, CONFIG.database_layout
+            )
+        self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
+
+    def test_status_selects_wlan(self) -> None:
+        with patch("commands.show_status", return_value=0) as status:
+            self.assertEqual(commands.main(["status", "wlan"]), 0)
+            status.assert_called_once_with(CONFIG, WLAN_STATUS_PATH, False)
+
+    def test_status_selects_ble_service_and_runtime_file(self) -> None:
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "system.service.subprocess.run",
+                return_value=subprocess.CompletedProcess(
+                    [], 0, "ActiveState=active\n", ""
+                ),
+            ) as run,
+            redirect_stdout(output),
+        ):
+            status = Path(directory) / "ble-status.json"
+            status.write_text(
+                json.dumps(
+                    {
+                        "database_path": str(BLE_DATABASE_PATH),
+                        "last_scan_id": 3,
+                        "last_scan_at": "2026-11-27T04:10:00+00:00",
+                        "last_scan_status": "success",
+                        "last_observation_count": 0,
+                    }
+                )
+            )
+            self.assertEqual(
+                commands.main(
+                    ["status", "ble", "--status-path", str(status), "--json"]
+                ),
+                0,
+            )
+        self.assertEqual(
+            run.call_args.args[0][:3], ["systemctl", "show", "panorama-ble.service"]
+        )
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "service": "active",
+                "last_scan": {
+                    "at": "2026-11-27T04:10:00+00:00",
+                    "status": "success",
+                    "observations": 0,
+                },
+                "last_error": None,
+            },
+        )
 
     def test_service_status_unavailable_and_properties(self) -> None:
         with patch(

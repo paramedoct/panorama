@@ -8,11 +8,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from config import BLE_DATABASE_PATH, CONFIG, STATUS_PATH
+from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
 from storage.backup import send_all_backup, send_backup
 from storage.ble_history import list_ble_devices, list_ble_observations
 from storage.history import list_ssids
-from system.status import show_status
+from system.status import show_ble_status, show_status
 
 _ADDRESS_TYPES = {
     "public": 0,
@@ -21,6 +21,7 @@ _ADDRESS_TYPES = {
     "random-identity": 3,
 }
 _ADDRESS_TYPE_LABELS = {value: label for label, value in _ADDRESS_TYPES.items()}
+_RADIOS = ("wlan", "ble")
 
 
 def _ble_address(value: str) -> str:
@@ -44,18 +45,38 @@ def _ble_address_type(value: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="panorama")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "backup", "log"):
-        subparsers.add_parser(name)
-    subparsers.choices["backup"].add_argument(
+    status = subparsers.add_parser("status", help="show service status")
+    status.add_argument(
+        "radio", choices=_RADIOS, nargs="?", help="collector to show (default: wlan)"
+    )
+    status.add_argument("--status-path", type=Path)
+    status.add_argument("--json", action="store_true")
+
+    backup = subparsers.add_parser("backup", help="send a database snapshot")
+    scope = backup.add_mutually_exclusive_group()
+    scope.add_argument(
+        "radio", choices=_RADIOS, nargs="?", help="store to send (default: wlan)"
+    )
+    scope.add_argument(
         "--all",
         action="store_true",
         help="send existing Wi-Fi and BLE stores in one archive",
     )
-    subparsers.choices["log"].description = (
-        "List observed SSIDs with detection counts by scan and latest observation "
-        "time, newest first (UTC)."
+
+    history = subparsers.add_parser(
+        "log",
+        help="show observations",
+        description="Show observation history (default: wlan).",
     )
-    log = subparsers.choices["log"].add_subparsers(dest="log_kind")
+    log = history.add_subparsers(dest="radio")
+    log.add_parser(
+        "wlan",
+        help="show WLAN observation history",
+        description=(
+            "List observed SSIDs with detection counts by scan and latest observation "
+            "time, newest first (UTC)."
+        ),
+    )
     ble = log.add_parser("ble", help="show BLE observation history")
     ble.description = "Show BLE devices or, with both filters, per-scan observations."
     ble.add_argument("--address", type=_ble_address, metavar="AA:BB:CC:DD:EE:FF")
@@ -65,10 +86,6 @@ def _parser() -> argparse.ArgumentParser:
         metavar="TYPE",
         help="public, random, public-identity, random-identity, or 0-255",
     )
-    subparsers.choices["status"].add_argument(
-        "--status-path", type=Path, default=STATUS_PATH
-    )
-    subparsers.choices["status"].add_argument("--json", action="store_true")
     return parser
 
 
@@ -128,7 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if (
         arguments.command == "log"
-        and arguments.log_kind == "ble"
+        and arguments.radio == "ble"
         and (arguments.address is None) != (arguments.address_type is None)
     ):
         parser.error("log ble requires --address and --address-type together")
@@ -141,9 +158,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     BLE_DATABASE_PATH,
                     layout=config.database_layout,
                 )
+            if arguments.radio == "ble":
+                return send_backup(BLE_DATABASE_PATH)
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "log":
-            if arguments.log_kind == "ble":
+            if arguments.radio == "ble":
                 return _show_ble(arguments.address, arguments.address_type)
             rows = list_ssids(config.database_path, config.database_layout)
             if not rows:
@@ -161,7 +180,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{_ssid_label(row.ssid_bytes)}"
                 )
             return 0
-        return show_status(config, arguments.status_path, arguments.json)
+        if arguments.radio == "ble":
+            return show_ble_status(
+                BLE_DATABASE_PATH,
+                arguments.status_path or BLE_STATUS_PATH,
+                arguments.json,
+            )
+        return show_status(
+            config, arguments.status_path or WLAN_STATUS_PATH, arguments.json
+        )
     except (
         OSError,
         RuntimeError,

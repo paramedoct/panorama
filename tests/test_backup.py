@@ -99,8 +99,8 @@ class BackupTests(unittest.TestCase):
 
     def test_all_backup_sends_one_archive_of_existing_live_snapshots(self) -> None:
         for present in (
-            ("db.sqlite3", "ble.sqlite3"),
-            ("db.sqlite3",),
+            ("wlan.sqlite3", "ble.sqlite3"),
+            ("wlan.sqlite3",),
             ("ble.sqlite3",),
         ):
             with (
@@ -133,6 +133,7 @@ class BackupTests(unittest.TestCase):
                     self.assertEqual(len(arguments), 2)
                     self.assertEqual(arguments[0], "/usr/bin/sz")
                     archive = Path(arguments[1])
+                    self.assertEqual(archive.name, "panorama-backup.tar")
                     sent.append(archive)
                     restored = root / "restored"
                     with tarfile.open(archive) as package:
@@ -159,11 +160,11 @@ class BackupTests(unittest.TestCase):
                     patch("storage.backup.subprocess.run", side_effect=transfer),
                 ):
                     self.assertEqual(
-                        send_all_backup(root / "db.sqlite3", root / "ble.sqlite3"), 7
+                        send_all_backup(root / "wlan.sqlite3", root / "ble.sqlite3"), 7
                     )
                 self.assertEqual(len(sent), 1)
                 self.assertFalse(sent[0].parent.exists())
-                for name in ("db.sqlite3", "ble.sqlite3"):
+                for name in ("wlan.sqlite3", "ble.sqlite3"):
                     self.assertEqual((root / name).exists(), name in present)
 
     def test_all_backup_with_no_stores_does_not_transfer(self) -> None:
@@ -173,5 +174,5 @@ class BackupTests(unittest.TestCase):
             self.assertRaisesRegex(FileNotFoundError, "no Wi-Fi or BLE database"),
         ):
             root = Path(directory)
-            send_all_backup(root / "db.sqlite3", root / "ble.sqlite3")
+            send_all_backup(root / "wlan.sqlite3", root / "ble.sqlite3")
         run.assert_not_called()
