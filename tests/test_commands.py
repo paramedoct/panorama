@@ -4,7 +4,7 @@ import io
 import sqlite3
 import subprocess
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 import commands
@@ -13,21 +13,9 @@ from system import service
 
 
 class CommandTests(unittest.TestCase):
-    def test_validate_and_invalid_configuration_exit_codes(self) -> None:
-        output = io.StringIO()
-        with redirect_stdout(output):
-            result = commands.main(
-                ["validate", "--config", "config/survey-802.11.example.toml"]
-            )
-        self.assertEqual(result, 0)
-        self.assertIn("interval=60s", output.getvalue())
-        with redirect_stderr(output):
-            result = commands.main(["validate", "--config", "/missing.toml"])
-        self.assertEqual(result, 1)
-
-    def test_service_actions_are_not_cli_commands(self) -> None:
+    def test_removed_actions_are_not_cli_commands(self) -> None:
         help_text = commands._parser().format_help()
-        for action in ("start", "stop", "restart", "enable", "disable"):
+        for action in ("validate", "start", "stop", "restart", "enable", "disable"):
             self.assertNotIn(action, help_text)
 
     def test_interface_hooks_and_restore_without_configuration(self) -> None:

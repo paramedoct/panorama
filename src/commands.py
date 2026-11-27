@@ -25,7 +25,6 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name in (
         "collect",
-        "validate",
         "status",
         "diagnose",
         "prepare-interface",
@@ -100,12 +99,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "prepare-interface":
             prepare_interface(config.device)
-            return 0
-        if arguments.command == "validate":
-            print(
-                f"configuration valid: device={config.device}, "
-                f"interval={config.interval_s}s, timeout={config.timeout_s}s"
-            )
             return 0
         if arguments.command == "status":
             return show_status(config, arguments.status_path, arguments.json)
