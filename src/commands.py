@@ -10,14 +10,13 @@ from pathlib import Path
 from config import CONFIG, STATUS_PATH
 from storage.backup import send_backup
 from storage.history import list_ssids
-from system.diagnostics import diagnose
 from system.status import show_status
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="survey-802.11")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "diagnose", "backup", "history"):
+    for name in ("status", "backup", "history"):
         subparsers.add_parser(name)
     subparsers.choices["history"].description = (
         "List observed SSIDs with detection counts by scan and latest observation "
@@ -68,9 +67,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{_ssid_label(row.ssid_bytes)}"
                 )
             return 0
-        if arguments.command == "status":
-            return show_status(config, arguments.status_path, arguments.json)
-        return diagnose(config)
+        return show_status(config, arguments.status_path, arguments.json)
     except (
         OSError,
         RuntimeError,

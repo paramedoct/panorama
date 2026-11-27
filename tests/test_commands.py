@@ -33,6 +33,7 @@ class CommandTests(unittest.TestCase):
             "prepare-interface",
             "restore-interface",
             "indicate-status",
+            "diagnose",
         ):
             self.assertNotIn(action, help_text)
         self.assertNotIn("--config", help_text)
