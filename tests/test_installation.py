@@ -61,6 +61,11 @@ fi
                 ["make"], env=environment, capture_output=True, text=True, check=True
             )
             self.assertIn("installed", result.stdout)
+            self.assertIn(
+                "sudo systemctl enable --now survey-802.11.service "
+                "survey-802.11-indicator.service",
+                result.stdout,
+            )
             installed_config = destination / "etc/survey-802.11/survey-802.11.toml"
             service = destination / "etc/systemd/system/survey-802.11.service"
             command = destination / "usr/local/bin/survey-802.11"

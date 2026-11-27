@@ -8,14 +8,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from threading import Event
-from typing import cast
 
 from collection.collector import Collector, shutdown_signals
 from collection.scanner import IwScanner
 from config import DEFAULT_CONFIG, DEFAULT_STATUS, ConfigError, load_config
 from storage.backup import send_backup
 from storage.history import list_ssids
-from system import service
 from system.diagnostics import diagnose
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
@@ -43,8 +41,6 @@ def _parser() -> argparse.ArgumentParser:
     subparsers.add_parser("restore-interface")
     indicator = subparsers.add_parser("indicate-status")
     indicator.add_argument("--status-path", type=Path, default=DEFAULT_STATUS)
-    for name in ("start", "stop", "restart", "enable", "disable"):
-        subparsers.add_parser(name)
     for name in ("collect", "status"):
         subparsers.choices[name].add_argument(
             "--status-path", type=Path, default=DEFAULT_STATUS
@@ -74,10 +70,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     try:
-        if arguments.command in {"start", "stop", "restart", "enable", "disable"}:
-            if arguments.command in {"start", "restart", "enable"}:
-                load_config(DEFAULT_CONFIG)
-            return service.manage(cast(service.Action, arguments.command))
         if arguments.command == "restore-interface":
             restore_interface()
             return 0

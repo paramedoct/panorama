@@ -25,41 +25,10 @@ class CommandTests(unittest.TestCase):
             result = commands.main(["validate", "--config", "/missing.toml"])
         self.assertEqual(result, 1)
 
-    def test_every_service_action_and_root_requirement(self) -> None:
+    def test_service_actions_are_not_cli_commands(self) -> None:
+        help_text = commands._parser().format_help()
         for action in ("start", "stop", "restart", "enable", "disable"):
-            with (
-                self.subTest(action=action),
-                patch("commands.load_config", return_value=AppConfig()) as load,
-                patch("system.service.os.geteuid", return_value=0),
-                patch(
-                    "system.service.subprocess.run",
-                    return_value=subprocess.CompletedProcess([], 0),
-                ) as run,
-            ):
-                self.assertEqual(commands.main([action]), 0)
-                expected = ["systemctl", action]
-                if action in {"enable", "disable"}:
-                    expected.append("--now")
-                expected.append("survey-802.11.service")
-                if action in {"enable", "disable"}:
-                    expected.append(service.INDICATOR_SERVICE_NAME)
-                self.assertEqual(run.call_args.args[0], expected)
-                self.assertEqual(
-                    load.call_count, int(action in {"start", "restart", "enable"})
-                )
-        with (
-            patch("system.service.os.geteuid", return_value=1000),
-            self.assertRaises(PermissionError),
-        ):
-            service.manage("start")
-        with (
-            patch("system.service.os.geteuid", return_value=0),
-            patch(
-                "system.service.subprocess.run",
-                return_value=subprocess.CompletedProcess([], 7),
-            ),
-        ):
-            self.assertEqual(service.manage("stop"), 7)
+            self.assertNotIn(action, help_text)
 
     def test_interface_hooks_and_restore_without_configuration(self) -> None:
         with (
