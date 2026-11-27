@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, patch
 
 from system.bluetooth import (
     discover_bluetooth,
-    prepare_ble_adapter,
-    restore_ble_adapter,
+    prepare_bt_adapter,
+    restore_bt_adapter,
 )
 
 _POWER_COMMAND = [
@@ -29,23 +29,23 @@ def _result(stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[s
     return subprocess.CompletedProcess([], int(bool(stderr)), stdout, stderr)
 
 
-class BleAdapterControlTests(unittest.TestCase):
+class BtAdapterControlTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.state_path = Path(directory) / "ble-adapter-state.json"
+        self.state_path = Path(directory) / "bt-adapter-state.json"
 
     def test_restore_original_power_after_stop(self) -> None:
         with patch(
             "system.bluetooth.subprocess.run",
             side_effect=[_result("v b false"), _result(), _result()],
         ) as run:
-            prepare_ble_adapter(self.state_path)
+            prepare_bt_adapter(self.state_path)
             self.assertEqual(
                 json.loads(self.state_path.read_text()), {"powered": False}
             )
-            restore_ble_adapter(self.state_path)
+            restore_bt_adapter(self.state_path)
             self.assertFalse(self.state_path.exists())
-            restore_ble_adapter(self.state_path)
+            restore_bt_adapter(self.state_path)
             self.assertEqual(
                 [call.args[0] for call in run.call_args_list],
                 [
@@ -59,8 +59,8 @@ class BleAdapterControlTests(unittest.TestCase):
         with patch(
             "system.bluetooth.subprocess.run", return_value=_result("v b true")
         ) as run:
-            prepare_ble_adapter(self.state_path)
-            restore_ble_adapter(self.state_path)
+            prepare_bt_adapter(self.state_path)
+            restore_bt_adapter(self.state_path)
             self.assertFalse(self.state_path.exists())
             run.assert_called_once()
             self.assertEqual(
@@ -85,12 +85,12 @@ class BleAdapterControlTests(unittest.TestCase):
             ),
         ):
             with self.assertRaisesRegex(RuntimeError, "cannot set hci0 power"):
-                prepare_ble_adapter(self.state_path)
+                prepare_bt_adapter(self.state_path)
             self.assertTrue(self.state_path.exists())
             with self.assertRaisesRegex(RuntimeError, "cannot set hci0 power"):
-                restore_ble_adapter(self.state_path)
+                restore_bt_adapter(self.state_path)
             self.assertTrue(self.state_path.exists())
-            restore_ble_adapter(self.state_path)
+            restore_bt_adapter(self.state_path)
             self.assertFalse(self.state_path.exists())
 
     def test_restore_waits_for_bluez_to_register_the_adapter(self) -> None:
@@ -106,7 +106,7 @@ class BleAdapterControlTests(unittest.TestCase):
             ) as run,
             patch("system.bluetooth.time.sleep"),
         ):
-            restore_ble_adapter(self.state_path)
+            restore_bt_adapter(self.state_path)
             self.assertEqual(run.call_count, 3)
         self.assertFalse(self.state_path.exists())
 

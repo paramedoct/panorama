@@ -7,17 +7,17 @@ from contextlib import ExitStack
 from pathlib import Path
 from threading import Event
 
-from collection.ble_scanner import BleScanner, open_ble_scanner
+from collection.bt_scanner import BtScanner, open_bt_scanner
 from collection.collector import Clock, SystemClock
-from model import BleScan, BluetoothReports, ScanError, ScanStatus
-from storage.ble_database import open_ble_database, save_ble_scan
+from model import BluetoothReports, BtScan, ScanError, ScanStatus
+from storage.bt_database import open_bt_database, save_bt_scan
 from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
 _INTERVAL_MS = 60_000
 
 
-class BleCollector:
+class BtCollector:
     def __init__(
         self,
         database_path: Path,
@@ -51,7 +51,7 @@ class BleCollector:
         self.state["last_error"] = error
         self.state["last_error_at"] = self.clock.timestamp()
 
-    def _scan(self, scanner: BleScanner, deadline_ms: int) -> BleScan:
+    def _scan(self, scanner: BtScanner, deadline_ms: int) -> BtScan:
         started_at = self.clock.timestamp()
         status: ScanStatus = "success"
         error = None
@@ -65,7 +65,7 @@ class BleCollector:
             status, error = "failed", str(failure)
         if error is not None and status != "cancelled":
             _LOG.warning("Bluetooth scan %s: %s", status, error)
-        return BleScan(
+        return BtScan(
             started_at,
             self.clock.timestamp(),
             status,
@@ -81,10 +81,10 @@ class BleCollector:
             if self.stop.is_set():
                 return
             with ExitStack() as channel:
-                scanner: BleScanner | None = channel.enter_context(
-                    open_ble_scanner(self.stop)
+                scanner: BtScanner | None = channel.enter_context(
+                    open_bt_scanner(self.stop)
                 )
-                with open_ble_database(self.database_path) as connection:
+                with open_bt_database(self.database_path) as connection:
                     if self.stop.is_set():
                         return
                     self.state["running"] = True
@@ -105,12 +105,12 @@ class BleCollector:
                             )
                             if self.stop.is_set():
                                 break
-                            scanner = channel.enter_context(open_ble_scanner(self.stop))
+                            scanner = channel.enter_context(open_bt_scanner(self.stop))
                         scan = self._scan(scanner, deadline)
                         if scan.status != "success":
                             channel.close()
                             scanner = None
-                        scan_id = save_ble_scan(connection, scan)
+                        scan_id = save_bt_scan(connection, scan)
                         self.state.update(
                             last_scan_id=scan_id,
                             last_scan_at=scan.finished_at,

@@ -8,15 +8,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
+from config import BT_DATABASE_PATH, BT_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
 from storage.backup import send_all_backup, send_backup
-from storage.ble_history import (
+from storage.bt_history import (
     list_ble_devices,
     list_ble_observations,
     list_bluetooth_devices,
 )
 from storage.history import list_ssids
-from system.status import show_ble_status, show_status
+from system.status import show_bt_status, show_status
 
 _ADDRESS_TYPES = {
     "public": 0,
@@ -25,7 +25,7 @@ _ADDRESS_TYPES = {
     "random-identity": 3,
 }
 _ADDRESS_TYPE_LABELS = {value: label for label, value in _ADDRESS_TYPES.items()}
-_RADIOS = ("wlan", "ble")
+_RADIOS = ("wlan", "bt")
 
 
 def _ble_address(value: str) -> str:
@@ -115,7 +115,7 @@ def _ssid_label(raw: bytes | None) -> str:
 
 def _show_ble(address: str | None, address_type: int | None) -> int:
     if address is not None and address_type is not None:
-        observations = list_ble_observations(BLE_DATABASE_PATH, address, address_type)
+        observations = list_ble_observations(BT_DATABASE_PATH, address, address_type)
         if not observations:
             print("No BLE observations found.")
             return 0
@@ -128,7 +128,7 @@ def _show_ble(address: str | None, address_type: int | None) -> int:
                 f"{observation.advertising_data.hex()}"
             )
         return 0
-    devices = list_ble_devices(BLE_DATABASE_PATH)
+    devices = list_ble_devices(BT_DATABASE_PATH)
     if not devices:
         print("No BLE devices observed.")
         return 0
@@ -149,7 +149,7 @@ def _show_ble(address: str | None, address_type: int | None) -> int:
 
 
 def _show_bluetooth() -> int:
-    devices = list_bluetooth_devices(BLE_DATABASE_PATH)
+    devices = list_bluetooth_devices(BT_DATABASE_PATH)
     if not devices:
         print("No Bluetooth devices observed.")
         return 0
@@ -184,11 +184,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             if arguments.all:
                 return send_all_backup(
                     config.database_path,
-                    BLE_DATABASE_PATH,
+                    BT_DATABASE_PATH,
                     layout=config.database_layout,
                 )
-            if arguments.radio == "ble":
-                return send_backup(BLE_DATABASE_PATH)
+            if arguments.radio == "bt":
+                return send_backup(BT_DATABASE_PATH)
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "log":
             if arguments.radio == "bluetooth":
@@ -211,10 +211,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{_ssid_label(row.ssid_bytes)}"
                 )
             return 0
-        if arguments.radio == "ble":
-            return show_ble_status(
-                BLE_DATABASE_PATH,
-                arguments.status_path or BLE_STATUS_PATH,
+        if arguments.radio == "bt":
+            return show_bt_status(
+                BT_DATABASE_PATH,
+                arguments.status_path or BT_STATUS_PATH,
                 arguments.json,
             )
         return show_status(

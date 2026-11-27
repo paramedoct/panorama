@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import commands
 from config import (
-    BLE_DATABASE_PATH,
-    BLE_STATUS_PATH,
+    BT_DATABASE_PATH,
+    BT_STATUS_PATH,
     CONFIG,
     WLAN_STATUS_PATH,
     AppConfig,
@@ -26,9 +26,9 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(CONFIG.interval_s, 60)
         self.assertEqual(CONFIG.timeout_s, 20)
         self.assertEqual(CONFIG.database_path, Path("/var/lib/panorama/wlan.sqlite3"))
-        self.assertEqual(BLE_DATABASE_PATH, Path("/var/lib/panorama/ble.sqlite3"))
+        self.assertEqual(BT_DATABASE_PATH, Path("/var/lib/panorama/bt.sqlite3"))
         self.assertEqual(WLAN_STATUS_PATH, Path("/run/panorama/wlan-status.json"))
-        self.assertEqual(BLE_STATUS_PATH, Path("/run/panorama/ble-status.json"))
+        self.assertEqual(BT_STATUS_PATH, Path("/run/panorama/bt-status.json"))
         self.assertEqual(CONFIG.database_layout, "single")
 
     def test_removed_actions_are_not_cli_commands(self) -> None:
@@ -62,15 +62,15 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(commands.main(["backup", "wlan"]), 7)
             backup.assert_called_once_with(config.database_path, layout="single")
             backup.reset_mock()
-            self.assertEqual(commands.main(["backup", "ble"]), 7)
-            backup.assert_called_once_with(BLE_DATABASE_PATH)
+            self.assertEqual(commands.main(["backup", "bt"]), 7)
+            backup.assert_called_once_with(BT_DATABASE_PATH)
 
     def test_backup_all_rejects_an_explicit_radio(self) -> None:
         with (
             redirect_stderr(io.StringIO()),
             self.assertRaises(SystemExit) as raised,
         ):
-            commands.main(["backup", "ble", "--all"])
+            commands.main(["backup", "bt", "--all"])
         self.assertEqual(raised.exception.code, 2)
 
     def test_all_backup_uses_both_source_databases_and_returns_transfer_status(
@@ -86,7 +86,7 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(commands.main(["backup", "--all"]), 7)
             backup.assert_called_once_with(
-                config.database_path, BLE_DATABASE_PATH, layout="monthly"
+                config.database_path, BT_DATABASE_PATH, layout="monthly"
             )
 
     def test_log_accepts_explicit_wlan_target(self) -> None:
@@ -106,7 +106,7 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(commands.main(["status", "wlan"]), 0)
             status.assert_called_once_with(CONFIG, WLAN_STATUS_PATH, False)
 
-    def test_status_selects_ble_service_and_runtime_file(self) -> None:
+    def test_status_selects_bt_service_and_runtime_file(self) -> None:
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -118,11 +118,11 @@ class CommandTests(unittest.TestCase):
             ) as run,
             redirect_stdout(output),
         ):
-            status = Path(directory) / "ble-status.json"
+            status = Path(directory) / "bt-status.json"
             status.write_text(
                 json.dumps(
                     {
-                        "database_path": str(BLE_DATABASE_PATH),
+                        "database_path": str(BT_DATABASE_PATH),
                         "last_scan_id": 3,
                         "last_scan_at": "2026-11-27T04:10:00+00:00",
                         "last_scan_status": "success",
@@ -131,13 +131,11 @@ class CommandTests(unittest.TestCase):
                 )
             )
             self.assertEqual(
-                commands.main(
-                    ["status", "ble", "--status-path", str(status), "--json"]
-                ),
+                commands.main(["status", "bt", "--status-path", str(status), "--json"]),
                 0,
             )
         self.assertEqual(
-            run.call_args.args[0][:3], ["systemctl", "show", "panorama-ble.service"]
+            run.call_args.args[0][:3], ["systemctl", "show", "panorama-bt.service"]
         )
         self.assertEqual(
             json.loads(output.getvalue()),

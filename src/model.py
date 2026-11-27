@@ -44,7 +44,7 @@ class Scan:
 
 
 @dataclass(frozen=True)
-class BleLocalName:
+class BtLocalName:
     text: str
     complete: bool
 
@@ -57,7 +57,7 @@ def bluetooth_name(raw: bytes) -> str:
     return name if name.strip() and name.isprintable() and "\ufffd" not in name else ""
 
 
-def ble_local_name(data: bytes) -> BleLocalName | None:
+def bt_local_name(data: bytes) -> BtLocalName | None:
     shortened = None
     offset = 0
     while offset < len(data):
@@ -74,8 +74,8 @@ def ble_local_name(data: bytes) -> BleLocalName | None:
         if not name:
             continue
         if kind == 0x09:
-            return BleLocalName(name, complete=True)
-        shortened = BleLocalName(name, complete=False)
+            return BtLocalName(name, complete=True)
+        shortened = BtLocalName(name, complete=False)
     return shortened
 
 
@@ -87,7 +87,7 @@ class BleReport:
     advertising_type: int
     rssi_dbm: int | None
     advertising_data: bytes
-    local_name: BleLocalName | None = None
+    local_name: BtLocalName | None = None
 
 
 @dataclass(frozen=True)
@@ -102,15 +102,15 @@ class ClassicReport:
 class BluetoothReports:
     ble: tuple[BleReport, ...] = ()
     classic: tuple[ClassicReport, ...] = ()
-    classic_names: tuple[tuple[str, BleLocalName], ...] = ()
+    classic_names: tuple[tuple[str, BtLocalName], ...] = ()
 
 
 @dataclass(frozen=True)
-class BleScan:
+class BtScan:
     started_at: str
     finished_at: str
     status: ScanStatus
     error: str | None
     reports: tuple[BleReport, ...]
     classic_reports: tuple[ClassicReport, ...] = ()
-    classic_names: tuple[tuple[str, BleLocalName], ...] = ()
+    classic_names: tuple[tuple[str, BtLocalName], ...] = ()

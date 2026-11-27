@@ -6,7 +6,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC
 from pathlib import Path
 
-from model import BleLocalName, BleScan, ble_local_name
+from model import BtLocalName, BtScan, bt_local_name
 
 _NAME_SCHEMA_VERSION = 1
 
@@ -67,12 +67,12 @@ WHERE excluded.complete >= advertised_name.complete
 
 def _names_from_observations(
     connection: sqlite3.Connection,
-) -> Iterator[tuple[int, str, BleLocalName]]:
+) -> Iterator[tuple[int, str, BtLocalName]]:
     for address_type, address, data in connection.execute(
         "SELECT address_type, address, advertising_data "
         "FROM observation ORDER BY scan_id"
     ):
-        name = ble_local_name(data)
+        name = bt_local_name(data)
         if name is not None:
             yield address_type, address, name
 
@@ -90,7 +90,7 @@ def read_ble_names(connection: sqlite3.Connection) -> dict[tuple[int, str], str]
             )
         }
     # A reader can open an older database before the collector upgrades it.
-    previous: dict[tuple[int, str], BleLocalName] = {}
+    previous: dict[tuple[int, str], BtLocalName] = {}
     for address_type, address, name in _names_from_observations(connection):
         identity = (address_type, address)
         if identity not in previous or name.complete >= previous[identity].complete:
@@ -99,7 +99,7 @@ def read_ble_names(connection: sqlite3.Connection) -> dict[tuple[int, str], str]
 
 
 @contextmanager
-def open_ble_database(path: Path) -> Iterator[sqlite3.Connection]:
+def open_bt_database(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -120,7 +120,7 @@ def open_ble_database(path: Path) -> Iterator[sqlite3.Connection]:
         yield connection
 
 
-def save_ble_scan(connection: sqlite3.Connection, scan: BleScan) -> int:
+def save_bt_scan(connection: sqlite3.Connection, scan: BtScan) -> int:
     with connection:
         result = connection.execute(
             "INSERT INTO scan (started_at, finished_at, status, error) "
@@ -156,9 +156,7 @@ def save_ble_scan(connection: sqlite3.Connection, scan: BleScan) -> int:
             (
                 (report.address_type, report.address, name.text, name.complete)
                 for report in scan.reports
-                if (
-                    name := report.local_name or ble_local_name(report.advertising_data)
-                )
+                if (name := report.local_name or bt_local_name(report.advertising_data))
                 is not None
             ),
         )

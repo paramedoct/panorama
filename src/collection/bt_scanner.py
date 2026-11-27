@@ -12,13 +12,13 @@ from datetime import UTC, datetime
 from threading import Event
 
 from model import (
-    BleLocalName,
     BleReport,
     BluetoothReports,
+    BtLocalName,
     ClassicReport,
     ScanError,
-    ble_local_name,
     bluetooth_name,
+    bt_local_name,
 )
 from system.bluetooth import discover_bluetooth
 
@@ -96,7 +96,7 @@ def parse_advertising_reports(
                 advertising_type=payload[offset],
                 rssi_dbm=_rssi(payload[data_end : data_end + 1]),
                 advertising_data=advertising_data,
-                local_name=ble_local_name(advertising_data),
+                local_name=bt_local_name(advertising_data),
             )
         )
         offset = data_end + 1
@@ -132,7 +132,7 @@ def _legacy_reports_from_extended(
                     kind,
                     _rssi(payload[offset + 13 : offset + 14]),
                     data,
-                    ble_local_name(data),
+                    bt_local_name(data),
                 )
             )
         offset = end
@@ -187,10 +187,10 @@ def _bind_monitor_channel(sock: socket.socket) -> None:
 
 def _check_stop(stop: Event | None) -> None:
     if stop is not None and stop.is_set():
-        raise ScanError("BLE scan interrupted", "cancelled")
+        raise ScanError("Bluetooth scan interrupted", "cancelled")
 
 
-class BleScanner:
+class BtScanner:
     def __init__(self, sock: socket.socket) -> None:
         self.sock = sock
 
@@ -204,7 +204,7 @@ class BleScanner:
     def collect(self, duration_s: float, stop: Event) -> BluetoothReports:
         latest: dict[tuple[int, str], BleReport] = {}
         classic: dict[str, ClassicReport] = {}
-        classic_names: dict[str, BleLocalName] = {}
+        classic_names: dict[str, BtLocalName] = {}
         deadline = time.monotonic() + duration_s
         while True:
             _check_stop(stop)
@@ -240,7 +240,7 @@ class BleScanner:
                 _EXTENDED_INQUIRY_RESULT,
             ):
                 for item in _inquiry_reports(kind, payload, received_at):
-                    name = ble_local_name(item.inquiry_data)
+                    name = bt_local_name(item.inquiry_data)
                     previous_name = classic_names.get(item.address)
                     if name is not None and (
                         previous_name is None or name.complete >= previous_name.complete
@@ -254,17 +254,15 @@ class BleScanner:
             ):
                 name_text = bluetooth_name(payload[7:].split(b"\0", 1)[0])
                 if name_text:
-                    classic_names[_address(payload[1:7])] = BleLocalName(
-                        name_text, True
-                    )
+                    classic_names[_address(payload[1:7])] = BtLocalName(name_text, True)
 
 
 @contextmanager
-def open_ble_scanner(stop: Event) -> Iterator[BleScanner]:
+def open_bt_scanner(stop: Event) -> Iterator[BtScanner]:
     _check_stop(stop)
     with socket.socket(
         socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI
     ) as sock:
         _bind_monitor_channel(sock)
         with discover_bluetooth():
-            yield BleScanner(sock)
+            yield BtScanner(sock)

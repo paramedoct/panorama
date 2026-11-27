@@ -12,7 +12,7 @@ from config import RUNTIME_DIRECTORY
 from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
-_STATE_PATH = RUNTIME_DIRECTORY / "ble-adapter-state.json"
+_STATE_PATH = RUNTIME_DIRECTORY / "bt-adapter-state.json"
 _BLUEZ = "org.bluez"
 _ADAPTER_PATH = "/org/bluez/hci0"
 _ADAPTER_INTERFACE = "org.bluez.Adapter1"
@@ -94,7 +94,7 @@ def _adapter_property(method: str, signature: str, *values: str) -> str:
             time.sleep(0.2)
 
 
-def restore_ble_adapter(state_path: Path = _STATE_PATH) -> None:
+def restore_bt_adapter(state_path: Path = _STATE_PATH) -> None:
     try:
         raw = state_path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -102,16 +102,16 @@ def restore_ble_adapter(state_path: Path = _STATE_PATH) -> None:
     try:
         state = json.loads(raw)
     except ValueError as error:
-        raise RuntimeError("invalid BLE adapter restoration state") from error
+        raise RuntimeError("invalid Bluetooth adapter restoration state") from error
     if not isinstance(state, dict) or type(state.get("powered")) is not bool:
-        raise RuntimeError("invalid BLE adapter restoration state")
+        raise RuntimeError("invalid Bluetooth adapter restoration state")
     _adapter_property("Set", "ssv", "b", "true" if state["powered"] else "false")
     state_path.unlink()
     _LOG.info("restored the previous hci0 power state")
 
 
-def prepare_ble_adapter(state_path: Path = _STATE_PATH) -> None:
-    restore_ble_adapter(state_path)
+def prepare_bt_adapter(state_path: Path = _STATE_PATH) -> None:
+    restore_bt_adapter(state_path)
     response = _adapter_property("Get", "ss")
     if not response.startswith("v "):
         raise RuntimeError(f"unexpected hci0 power property: {response!r}")

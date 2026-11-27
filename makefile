@@ -27,10 +27,10 @@ all:
 	  indicator_was_active=true
 	  systemctl stop indicator.service
 	fi
-	ble_was_active=false
-	if systemctl is-active --quiet panorama-ble.service; then
-	  ble_was_active=true
-	  systemctl stop panorama-ble.service
+	bt_was_active=false
+	if systemctl is-active --quiet panorama-bt.service; then
+	  bt_was_active=true
+	  systemctl stop panorama-bt.service
 	fi
 	install -d -m 0755 "$(DESTDIR)/opt/panorama" \
 	  "$(DESTDIR)/etc/systemd/system" \
@@ -45,8 +45,8 @@ all:
 	  "$(DESTDIR)/etc/systemd/system/panorama-wlan.service"
 	install -m 0644 "$(ROOT_DIR)/systemd/indicator.service" \
 	  "$(DESTDIR)/etc/systemd/system/indicator.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/panorama-ble.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-ble.service"
+	install -m 0644 "$(ROOT_DIR)/systemd/panorama-bt.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service"
 	systemctl daemon-reload
 	if [ "$$indicator_was_active" = true ]; then
 	  systemctl start indicator.service
@@ -54,8 +54,8 @@ all:
 	if [ "$$was_active" = true ]; then
 	  systemctl start panorama-wlan.service
 	fi
-	if [ "$$ble_was_active" = true ]; then
-	  systemctl start panorama-ble.service
+	if [ "$$bt_was_active" = true ]; then
+	  systemctl start panorama-bt.service
 	fi
 
 clean:
@@ -72,12 +72,12 @@ clean:
 	if [ -e "$(DESTDIR)/etc/systemd/system/indicator.service" ]; then
 	  systemctl disable --now indicator.service
 	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-ble.service" ]; then
-	  systemctl disable --now panorama-ble.service
+	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-bt.service" ]; then
+	  systemctl disable --now panorama-bt.service
 	fi
 	rm -f "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" \
 	  "$(DESTDIR)/etc/systemd/system/indicator.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-ble.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service" \
 	  "$(DESTDIR)/usr/local/bin/panorama"
 	rm -rf "$(DESTDIR)/opt/panorama"
 	systemctl daemon-reload

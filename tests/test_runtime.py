@@ -11,61 +11,61 @@ from pathlib import Path
 from unittest.mock import patch
 
 import runtime
-from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, AppConfig
+from config import BT_DATABASE_PATH, BT_STATUS_PATH, AppConfig
 from model import ScanError
 from system.service import notify_ready
 
 
 class RuntimeCommandTests(unittest.TestCase):
-    def test_ble_adapter_hooks(self) -> None:
+    def test_bt_adapter_hooks(self) -> None:
         with (
-            patch("runtime.prepare_ble_adapter") as prepare,
-            patch("runtime.restore_ble_adapter") as restore,
+            patch("runtime.prepare_bt_adapter") as prepare,
+            patch("runtime.restore_bt_adapter") as restore,
         ):
-            self.assertEqual(runtime.main(["prepare-ble-adapter"]), 0)
-            self.assertEqual(runtime.main(["restore-ble-adapter"]), 0)
+            self.assertEqual(runtime.main(["prepare-bt-adapter"]), 0)
+            self.assertEqual(runtime.main(["restore-bt-adapter"]), 0)
             prepare.assert_called_once_with()
             restore.assert_called_once_with()
 
-    def test_ble_preparation_failure_updates_status(self) -> None:
+    def test_bt_preparation_failure_updates_status(self) -> None:
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as directory,
             patch(
-                "runtime.prepare_ble_adapter", side_effect=RuntimeError("adapter busy")
+                "runtime.prepare_bt_adapter", side_effect=RuntimeError("adapter busy")
             ),
             redirect_stderr(output),
         ):
-            status_path = Path(directory) / "ble-status.json"
-            with patch("runtime.BLE_STATUS_PATH", status_path):
-                self.assertEqual(runtime.main(["prepare-ble-adapter"]), 1)
+            status_path = Path(directory) / "bt-status.json"
+            with patch("runtime.BT_STATUS_PATH", status_path):
+                self.assertEqual(runtime.main(["prepare-bt-adapter"]), 1)
             status = json.loads(status_path.read_text())
             self.assertFalse(status["running"])
             self.assertEqual(status["last_error"], "adapter busy")
         self.assertIn("adapter busy", output.getvalue())
 
-    def test_collect_ble_uses_the_ble_database(self) -> None:
-        with patch("runtime.BleCollector") as collector:
-            self.assertEqual(runtime.main(["collect-ble"]), 0)
-            self.assertEqual(collector.call_args.args[0], BLE_DATABASE_PATH)
-            self.assertEqual(collector.call_args.kwargs["status_path"], BLE_STATUS_PATH)
+    def test_collect_bt_uses_the_bt_database(self) -> None:
+        with patch("runtime.BtCollector") as collector:
+            self.assertEqual(runtime.main(["collect-bt"]), 0)
+            self.assertEqual(collector.call_args.args[0], BT_DATABASE_PATH)
+            self.assertEqual(collector.call_args.kwargs["status_path"], BT_STATUS_PATH)
             collector.return_value.run.assert_called_once_with(ready=notify_ready)
 
-    def test_collect_ble_reports_busy_adapter_as_startup_failure(self) -> None:
-        error = "hci0 is in use by BlueZ or another process"
+    def test_collect_bt_reports_discovery_startup_failure(self) -> None:
+        error = "cannot start hci0 discovery through BlueZ: adapter is not ready"
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("runtime.notify_ready") as ready,
             patch(
-                "collection.ble_collector.open_ble_scanner",
+                "collection.bt_collector.open_bt_scanner",
                 side_effect=ScanError(error),
             ),
             redirect_stderr(output),
         ):
-            status_path = Path(directory) / "ble-status.json"
+            status_path = Path(directory) / "bt-status.json"
             self.assertEqual(
-                runtime.main(["collect-ble", "--status-path", str(status_path)]), 1
+                runtime.main(["collect-bt", "--status-path", str(status_path)]), 1
             )
             self.assertIn(error, output.getvalue())
             ready.assert_not_called()

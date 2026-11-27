@@ -5,7 +5,7 @@ import socket
 import subprocess
 
 WLAN_SERVICE_NAME = "panorama-wlan.service"
-BLE_SERVICE_NAME = "panorama-ble.service"
+BT_SERVICE_NAME = "panorama-bt.service"
 
 
 def notify_ready() -> None:

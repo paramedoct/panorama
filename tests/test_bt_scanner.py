@@ -10,16 +10,16 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
 
-from collection.ble_scanner import (
-    BleScanner,
+from collection.bt_scanner import (
+    BtScanner,
     _bind_monitor_channel,
     _inquiry_reports,
-    open_ble_scanner,
+    open_bt_scanner,
     parse_advertising_reports,
 )
-from model import BleLocalName, BleScan, ScanError, ble_local_name
-from storage.ble_database import open_ble_database, save_ble_scan
-from storage.ble_history import list_bluetooth_devices
+from model import BtLocalName, BtScan, ScanError, bt_local_name
+from storage.bt_database import open_bt_database, save_bt_scan
+from storage.bt_history import list_bluetooth_devices
 
 _ADDRESS = bytes.fromhex("665544332211")
 
@@ -38,15 +38,15 @@ def _report(kind: int, address_type: int, data: bytes, rssi: int) -> bytes:
     )
 
 
-class BleScannerTests(unittest.TestCase):
+class BtScannerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.sock = MagicMock(spec=socket.socket)
         self.stop = Event()
-        self.scanner = BleScanner(self.sock)
+        self.scanner = BtScanner(self.sock)
 
     def test_monitor_channel_binding_uses_linux_sockaddr(self) -> None:
         self.sock.fileno.return_value = 42
-        with patch("collection.ble_scanner.ctypes.CDLL") as libc:
+        with patch("collection.bt_scanner.ctypes.CDLL") as libc:
             bind = libc.return_value.bind
             bind.return_value = 0
             _bind_monitor_channel(self.sock)
@@ -96,14 +96,14 @@ class BleScannerTests(unittest.TestCase):
             _packet(0x07, b"\x00" + _ADDRESS + b"Classic Box".ljust(248, b"\0")),
         ]
         with (
-            patch("collection.ble_scanner.socket.socket", return_value=self.sock),
-            patch("collection.ble_scanner._bind_monitor_channel"),
-            patch("collection.ble_scanner.discover_bluetooth") as discover,
+            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
+            patch("collection.bt_scanner._bind_monitor_channel"),
+            patch("collection.bt_scanner.discover_bluetooth") as discover,
             patch(
-                "collection.ble_scanner.time.monotonic",
+                "collection.bt_scanner.time.monotonic",
                 side_effect=[0, 0, 1, 2, 30, 45, 60, 60, 75, 76, 120],
             ),
-            open_ble_scanner(self.stop) as scanner,
+            open_bt_scanner(self.stop) as scanner,
         ):
             first = scanner.collect(60, self.stop)
             second = scanner.collect(60, self.stop)
@@ -117,28 +117,28 @@ class BleScannerTests(unittest.TestCase):
         self.assertTrue(classic.inquiry_data.startswith(b"\x04\x08Box"))
         self.assertEqual(
             first.classic_names,
-            ((classic.address, BleLocalName("Box", complete=False)),),
+            ((classic.address, BtLocalName("Box", complete=False)),),
         )
         self.assertEqual(second.classic, ())
         self.assertEqual(
             second.classic_names,
-            ((classic.address, BleLocalName("Classic Box", complete=True)),),
+            ((classic.address, BtLocalName("Classic Box", complete=True)),),
         )
         self.assertEqual(
             (public.advertising_data, public.rssi_dbm), (b"\x02\x01\x06", -65)
         )
         self.assertEqual(next_public.rssi_dbm, -50)
-        self.assertEqual(public.local_name, BleLocalName("Tag", complete=False))
+        self.assertEqual(public.local_name, BtLocalName("Tag", complete=False))
         self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
         with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "ble.sqlite3"
+            database = Path(directory) / "bt.sqlite3"
             timestamp = public.received_at.isoformat()
-            with open_ble_database(database) as connection:
+            with open_bt_database(database) as connection:
                 for batch in (first, second):
-                    save_ble_scan(
+                    save_bt_scan(
                         connection,
-                        BleScan(
+                        BtScan(
                             timestamp,
                             timestamp,
                             "success",
@@ -165,7 +165,7 @@ class BleScannerTests(unittest.TestCase):
         (report,) = reports
         self.assertEqual((report.address_type, report.advertising_type), (1, 4))
         self.assertEqual((report.rssi_dbm, report.advertising_data), (-44, data))
-        self.assertEqual(report.local_name, BleLocalName("Tag", complete=True))
+        self.assertEqual(report.local_name, BtLocalName("Tag", complete=True))
 
     def test_inquiry_with_and_without_rssi(self) -> None:
         received_at = datetime.now(UTC)
@@ -187,7 +187,7 @@ class BleScannerTests(unittest.TestCase):
         utf8_name = "\u2605 Tag".encode()
         padded = bytes((len(utf8_name) + 3, 0x09)) + utf8_name + b"\x00\x00"
         self.assertEqual(
-            ble_local_name(padded), BleLocalName("\u2605 Tag", complete=True)
+            bt_local_name(padded), BtLocalName("\u2605 Tag", complete=True)
         )
         for bad in (
             b"\x02\x09\x00",
@@ -196,10 +196,10 @@ class BleScannerTests(unittest.TestCase):
             b"\x02\x09\t",
         ):
             with self.subTest(bad=bad):
-                self.assertIsNone(ble_local_name(bad))
+                self.assertIsNone(bt_local_name(bad))
                 self.assertEqual(
-                    ble_local_name(bad + b"\x04\x08Tag"),
-                    BleLocalName("Tag", complete=False),
+                    bt_local_name(bad + b"\x04\x08Tag"),
+                    BtLocalName("Tag", complete=False),
                 )
 
     def test_monitor_reports_controller_loss(self) -> None:
@@ -221,11 +221,11 @@ class BleScannerTests(unittest.TestCase):
 
         self.sock.recv.side_effect = receive
         with (
-            patch("collection.ble_scanner.socket.socket", return_value=self.sock),
-            patch("collection.ble_scanner._bind_monitor_channel"),
-            patch("collection.ble_scanner.discover_bluetooth") as discover,
+            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
+            patch("collection.bt_scanner._bind_monitor_channel"),
+            patch("collection.bt_scanner.discover_bluetooth") as discover,
             self.assertRaises(ScanError) as raised,
-            open_ble_scanner(self.stop) as scanner,
+            open_bt_scanner(self.stop) as scanner,
         ):
             scanner.collect(60, self.stop)
         self.assertEqual(raised.exception.status, "cancelled")
@@ -235,13 +235,13 @@ class BleScannerTests(unittest.TestCase):
     def test_monitor_binding_failure_closes_socket(self) -> None:
         self.sock.__enter__.return_value = self.sock
         with (
-            patch("collection.ble_scanner.socket.socket", return_value=self.sock),
+            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
             patch(
-                "collection.ble_scanner._bind_monitor_channel",
+                "collection.bt_scanner._bind_monitor_channel",
                 side_effect=OSError(errno.EPERM, "Operation not permitted"),
             ),
             self.assertRaises(PermissionError),
-            open_ble_scanner(self.stop),
+            open_bt_scanner(self.stop),
         ):
             self.fail("monitor was opened")
         self.sock.__exit__.assert_called_once()

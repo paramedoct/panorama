@@ -6,9 +6,9 @@ After=local-fs.target hciuart.service bluetooth.service
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-ble-adapter
-ExecStart=/opt/panorama/venv/bin/python -m runtime collect-ble
-ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-ble-adapter
+ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-bt-adapter
+ExecStart=/opt/panorama/venv/bin/python -m runtime collect-bt
+ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-bt-adapter
 TimeoutStartSec=30
 TimeoutStopSec=10
 RuntimeDirectory=panorama

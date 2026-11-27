@@ -10,20 +10,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from model import BleLocalName, BleReport, BleScan, ClassicReport
-from storage.ble_database import open_ble_database, save_ble_scan
+from model import BleReport, BtLocalName, BtScan, ClassicReport
+from storage.bt_database import open_bt_database, save_bt_scan
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
 
 
-class BleHistoryTests(unittest.TestCase):
+class BtHistoryTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.database = Path(directory) / "ble.sqlite3"
-        self.enterContext(patch.object(commands, "BLE_DATABASE_PATH", self.database))
+        self.database = Path(directory) / "bt.sqlite3"
+        self.enterContext(patch.object(commands, "BT_DATABASE_PATH", self.database))
 
     def _seed(self) -> None:
-        with open_ble_database(self.database) as connection:
+        with open_bt_database(self.database) as connection:
             older = datetime(2026, 1, 1, tzinfo=UTC)
             recent = datetime(2026, 1, 2, tzinfo=UTC)
             newest = datetime(2026, 1, 3, tzinfo=UTC)
@@ -47,9 +47,9 @@ class BleHistoryTests(unittest.TestCase):
                     ),
                 ),
             ):
-                save_ble_scan(
+                save_bt_scan(
                     connection,
-                    BleScan(
+                    BtScan(
                         date.isoformat(), date.isoformat(), "success", None, reports
                     ),
                 )
@@ -71,17 +71,17 @@ class BleHistoryTests(unittest.TestCase):
     ) -> None:
         self._seed()
         at = datetime(2026, 1, 4, tzinfo=UTC)
-        with open_ble_database(self.database) as connection:
-            save_ble_scan(
+        with open_bt_database(self.database) as connection:
+            save_bt_scan(
                 connection,
-                BleScan(
+                BtScan(
                     at.isoformat(),
                     at.isoformat(),
                     "success",
                     None,
                     (),
                     (ClassicReport(_ADDRESS, at, -60, b""),),
-                    ((_ADDRESS, BleLocalName("Classic Speaker", complete=True)),),
+                    ((_ADDRESS, BtLocalName("Classic Speaker", complete=True)),),
                 ),
             )
         header, classic, _, public, random = self._bluetooth_log().splitlines()
@@ -118,17 +118,17 @@ class BleHistoryTests(unittest.TestCase):
     ) -> None:
         at = datetime(2026, 1, 1, tzinfo=UTC)
         report = BleReport(
-            0, _ADDRESS, at, 0, -48, b"\x02\x01\x06", BleLocalName("Tag", complete=True)
+            0, _ADDRESS, at, 0, -48, b"\x02\x01\x06", BtLocalName("Tag", complete=True)
         )
-        with open_ble_database(self.database) as connection:
+        with open_bt_database(self.database) as connection:
             for observed in (
                 report,
                 BleReport(0, _ADDRESS, at, 0, -47, b"\x02\x08T"),
                 BleReport(0, _ADDRESS, at, 0, -46, b"\x02\x09\x00"),
             ):
-                save_ble_scan(
+                save_bt_scan(
                     connection,
-                    BleScan(
+                    BtScan(
                         at.isoformat(), at.isoformat(), "success", None, (observed,)
                     ),
                 )
@@ -145,10 +145,10 @@ class BleHistoryTests(unittest.TestCase):
         self._seed()
         at = datetime(2026, 1, 4, tzinfo=UTC)
         report = BleReport(0, _ADDRESS, at, 0, -48, b"")
-        with open_ble_database(self.database) as connection:
-            save_ble_scan(
+        with open_bt_database(self.database) as connection:
+            save_bt_scan(
                 connection,
-                BleScan(at.isoformat(), at.isoformat(), "success", None, (report,)),
+                BtScan(at.isoformat(), at.isoformat(), "success", None, (report,)),
             )
         with closing(sqlite3.connect(self.database)) as connection:
             connection.execute("DROP TABLE advertised_name")
@@ -164,7 +164,7 @@ class BleHistoryTests(unittest.TestCase):
         self.assertEqual(
             before.splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Alpha"]
         )
-        with open_ble_database(self.database) as connection:
+        with open_bt_database(self.database) as connection:
             self.assertEqual(
                 connection.execute(
                     "SELECT name FROM advertised_name WHERE address = ?", (_ADDRESS,)

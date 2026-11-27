@@ -55,12 +55,12 @@ def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
 
 
 def send_all_backup(
-    wifi_path: Path, ble_path: Path, *, layout: Layout = "single"
+    wifi_path: Path, bt_path: Path, *, layout: Layout = "single"
 ) -> int:
     sources: list[tuple[str, Path, Layout]] = []
     for kind, path, source_layout in (
         ("wifi", wifi_path, layout),
-        ("ble", ble_path, "single"),
+        ("bt", bt_path, "single"),
     ):
         try:
             path.stat()
@@ -68,7 +68,7 @@ def send_all_backup(
             continue
         sources.append((kind, path, source_layout))
     if not sources:
-        raise FileNotFoundError("no Wi-Fi or BLE database found")
+        raise FileNotFoundError("no Wi-Fi or Bluetooth database found")
 
     sender = _find_sender()
     distinct_names = len({path.name for _, path, _ in sources}) == len(sources)

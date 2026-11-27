@@ -99,9 +99,9 @@ class BackupTests(unittest.TestCase):
 
     def test_all_backup_sends_one_archive_of_existing_live_snapshots(self) -> None:
         for present in (
-            ("wlan.sqlite3", "ble.sqlite3"),
+            ("wlan.sqlite3", "bt.sqlite3"),
             ("wlan.sqlite3",),
-            ("ble.sqlite3",),
+            ("bt.sqlite3",),
         ):
             with (
                 self.subTest(present=present),
@@ -160,19 +160,19 @@ class BackupTests(unittest.TestCase):
                     patch("storage.backup.subprocess.run", side_effect=transfer),
                 ):
                     self.assertEqual(
-                        send_all_backup(root / "wlan.sqlite3", root / "ble.sqlite3"), 7
+                        send_all_backup(root / "wlan.sqlite3", root / "bt.sqlite3"), 7
                     )
                 self.assertEqual(len(sent), 1)
                 self.assertFalse(sent[0].parent.exists())
-                for name in ("wlan.sqlite3", "ble.sqlite3"):
+                for name in ("wlan.sqlite3", "bt.sqlite3"):
                     self.assertEqual((root / name).exists(), name in present)
 
     def test_all_backup_with_no_stores_does_not_transfer(self) -> None:
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("storage.backup.subprocess.run") as run,
-            self.assertRaisesRegex(FileNotFoundError, "no Wi-Fi or BLE database"),
+            self.assertRaisesRegex(FileNotFoundError, "no Wi-Fi or Bluetooth database"),
         ):
             root = Path(directory)
-            send_all_backup(root / "wlan.sqlite3", root / "ble.sqlite3")
+            send_all_backup(root / "wlan.sqlite3", root / "bt.sqlite3")
         run.assert_not_called()

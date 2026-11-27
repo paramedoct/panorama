@@ -8,9 +8,9 @@ from storage.database import Layout
 STATE_DIRECTORY = Path("/var/lib/panorama")
 RUNTIME_DIRECTORY = Path("/run/panorama")
 WLAN_DATABASE_PATH = STATE_DIRECTORY / "wlan.sqlite3"
-BLE_DATABASE_PATH = STATE_DIRECTORY / "ble.sqlite3"
+BT_DATABASE_PATH = STATE_DIRECTORY / "bt.sqlite3"
 WLAN_STATUS_PATH = RUNTIME_DIRECTORY / "wlan-status.json"
-BLE_STATUS_PATH = RUNTIME_DIRECTORY / "ble-status.json"
+BT_STATUS_PATH = RUNTIME_DIRECTORY / "bt-status.json"
 
 
 @dataclass(frozen=True)

@@ -111,16 +111,16 @@ class MonthlyCommandTests(unittest.TestCase):
             self.assertEqual(len(sent), 2)
             self.assertEqual(observation_history(root, "monthly"), expected)
 
-    def test_all_backup_includes_restorable_monthly_store_and_ble_snapshot(
+    def test_all_backup_includes_restorable_monthly_store_and_bt_snapshot(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wifi = root / "monthly"
-            ble = root / "ble.sqlite3"
+            bt = root / "bt.sqlite3"
             with MonthlyStorage(wifi) as store:
                 store.save(sample_scan())
-            with closing(sqlite3.connect(ble)) as writer:
+            with closing(sqlite3.connect(bt)) as writer:
                 writer.execute("CREATE TABLE scan (id INTEGER)")
                 writer.execute("INSERT INTO scan VALUES (1)")
                 writer.commit()
@@ -135,7 +135,7 @@ class MonthlyCommandTests(unittest.TestCase):
                     observation_history(restored / wifi.name, "monthly"),
                     observation_history(wifi, "monthly"),
                 )
-                with closing(sqlite3.connect(restored / ble.name)) as reader:
+                with closing(sqlite3.connect(restored / bt.name)) as reader:
                     self.assertEqual(
                         reader.execute("SELECT * FROM scan").fetchall(), [(1,)]
                     )
@@ -145,4 +145,4 @@ class MonthlyCommandTests(unittest.TestCase):
                 patch("storage.backup.shutil.which", return_value="/usr/bin/sz"),
                 patch("storage.backup.subprocess.run", side_effect=transfer),
             ):
-                self.assertEqual(send_all_backup(wifi, ble, layout="monthly"), 0)
+                self.assertEqual(send_all_backup(wifi, bt, layout="monthly"), 0)

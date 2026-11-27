@@ -65,8 +65,8 @@ fi
             self.assertTrue(service.exists())
             indicator = service.with_name("indicator.service")
             self.assertTrue(indicator.exists())
-            ble = service.with_name("panorama-ble.service")
-            self.assertTrue(ble.exists())
+            bluetooth = service.with_name("panorama-bt.service")
+            self.assertTrue(bluetooth.exists())
             self.assertTrue(command.is_symlink())
             self.assertFalse((destination / "etc/panorama").exists())
             history = log.read_text()
@@ -79,8 +79,8 @@ fi
             data = destination / "var/lib/panorama/wlan.sqlite3"
             data.parent.mkdir(parents=True)
             data.write_bytes(b"retained database")
-            ble_data = data.with_name("ble.sqlite3")
-            ble_data.write_bytes(b"retained ble database")
+            bt_data = data.with_name("bt.sqlite3")
+            bt_data.write_bytes(b"retained bluetooth database")
             environment["PANORAMA_TEST_ACTIVE"] = "1"
             subprocess.run(["make"], env=environment, capture_output=True, check=True)
             self.assertEqual(data.read_bytes(), b"retained database")
@@ -88,18 +88,18 @@ fi
             self.assertIn("systemctl start panorama-wlan.service", log.read_text())
             self.assertIn("systemctl stop indicator.service", log.read_text())
             self.assertIn("systemctl start indicator.service", log.read_text())
-            self.assertIn("systemctl stop panorama-ble.service", log.read_text())
-            self.assertIn("systemctl start panorama-ble.service", log.read_text())
+            self.assertIn("systemctl stop panorama-bt.service", log.read_text())
+            self.assertIn("systemctl start panorama-bt.service", log.read_text())
             subprocess.run(
                 ["make", "clean"], env=environment, capture_output=True, check=True
             )
             self.assertFalse(service.exists())
             self.assertFalse(indicator.exists())
-            self.assertFalse(ble.exists())
+            self.assertFalse(bluetooth.exists())
             self.assertFalse(command.is_symlink())
             self.assertFalse((destination / "opt/panorama").exists())
             self.assertEqual(data.read_bytes(), b"retained database")
-            self.assertEqual(ble_data.read_bytes(), b"retained ble database")
+            self.assertEqual(bt_data.read_bytes(), b"retained bluetooth database")
             self.assertIn(
                 "systemctl disable --now panorama-wlan.service", log.read_text()
             )
@@ -108,7 +108,7 @@ fi
                 log.read_text(),
             )
             self.assertIn(
-                "systemctl disable --now panorama-ble.service", log.read_text()
+                "systemctl disable --now panorama-bt.service", log.read_text()
             )
 
     def test_service_capabilities_and_write_boundaries(self) -> None:
@@ -141,7 +141,7 @@ fi
             self.assertIn(directive, indicator)
         self.assertNotIn("PartOf=", indicator)
         self.assertNotIn("BindsTo=", indicator)
-        ble = Path("systemd/panorama-ble.service").read_text()
+        bluetooth = Path("systemd/panorama-bt.service").read_text()
         for directive in (
             "Type=notify",
             "NotifyAccess=main",
@@ -149,17 +149,17 @@ fi
             "CapabilityBoundingSet=CAP_NET_RAW",
             "RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX",
             "ProtectSystem=strict",
-            "ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-ble-adapter",
-            "ExecStart=/opt/panorama/venv/bin/python -m runtime collect-ble",
-            "ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-ble-adapter",
+            "ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-bt-adapter",
+            "ExecStart=/opt/panorama/venv/bin/python -m runtime collect-bt",
+            "ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-bt-adapter",
             "RuntimeDirectoryPreserve=yes",
             "WantedBy=multi-user.target",
         ):
-            self.assertIn(directive, ble)
-        self.assertNotIn("panorama-ble", service)
-        self.assertNotIn("panorama-ble", indicator)
-        self.assertNotIn("PartOf=", ble)
-        self.assertNotIn("BindsTo=", ble)
+            self.assertIn(directive, bluetooth)
+        self.assertNotIn("panorama-bt", service)
+        self.assertNotIn("panorama-bt", indicator)
+        self.assertNotIn("PartOf=", bluetooth)
+        self.assertNotIn("BindsTo=", bluetooth)
 
     def test_make_dry_runs_and_invalid_target(self) -> None:
         for target in ([], ["clean"]):

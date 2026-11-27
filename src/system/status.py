@@ -150,9 +150,9 @@ def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
     return 0
 
 
-def show_ble_status(database_path: Path, status_path: Path, as_json: bool) -> int:
+def show_bt_status(database_path: Path, status_path: Path, as_json: bool) -> int:
     runtime = _read_runtime(database_path, status_path)
-    service_state = service.service_status(service.BLE_SERVICE_NAME)
+    service_state = service.service_status(service.BT_SERVICE_NAME)
     active = service_state.get("ActiveState") or "unknown"
     scan = None
     if runtime.get("last_scan_id") is not None:
