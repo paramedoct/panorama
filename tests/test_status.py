@@ -28,36 +28,11 @@ class ReportingTests(unittest.TestCase):
             status = root / "status.json"
             runtime = {"database_path": str(database), "running": False}
             status.write_text(json.dumps(runtime))
-            storage = {
-                "path": str(database),
-                "file_sizes_bytes": {
-                    "history.db": 0,
-                    "history.db-wal": 0,
-                    "history.db-shm": 0,
-                },
-                "total_size_bytes": 0,
-                "disk_free_bytes": 123,
-                "capacity": {
-                    "logical_database_bytes": None,
-                    "retained_observations": None,
-                    "first_observation_at": None,
-                    "last_observation_at": None,
-                    "retention_unknown_reason": (
-                        "matching collector measurements unavailable"
-                    ),
-                    "growth_bytes_per_day": None,
-                    "estimated_days_remaining": None,
-                    "estimate_status": "unknown",
-                    "estimate_unknown_reason": (
-                        "matching collector measurements unavailable"
-                    ),
-                },
-            }
             expected = {
-                "service": {"ActiveState": "inactive"},
-                "runtime": runtime,
-                "history": {"available": False},
-                "storage": storage,
+                "service": "inactive",
+                "last_scan": None,
+                "history": None,
+                "storage": {"used_bytes": 0, "free_bytes": 123},
             }
             for as_json in (True, False):
                 output = io.StringIO()
@@ -65,7 +40,7 @@ class ReportingTests(unittest.TestCase):
                     self.subTest(as_json=as_json),
                     patch(
                         "system.service.service_status",
-                        return_value=expected["service"],
+                        return_value={"ActiveState": expected["service"]},
                     ),
                     patch(
                         "system.status.shutil.disk_usage",
@@ -84,14 +59,10 @@ class ReportingTests(unittest.TestCase):
                 else:
                     self.assertEqual(
                         output.getvalue(),
-                        "service:\n  ActiveState: inactive\n"
-                        f"runtime:\n  database_path: {database}\n  running: False\n"
-                        "history:\n  available: False\n"
-                        f"storage:\n  path: {database}\n"
-                        "  file_sizes_bytes: {'history.db': 0, 'history.db-wal': 0, "
-                        "'history.db-shm': 0}\n"
-                        "  total_size_bytes: 0\n  disk_free_bytes: 123\n"
-                        f"  capacity: {storage['capacity']}\n",
+                        "service: inactive\n"
+                        "last scan: unavailable\n"
+                        "history: unavailable\n"
+                        "storage: 0 bytes used, 123 bytes free\n",
                     )
             self.assertFalse(database.exists())
 
@@ -105,7 +76,8 @@ class ReportingTests(unittest.TestCase):
                 json.dumps(
                     {
                         "database_path": str(path),
-                        "last_commit_at": "recent",
+                        "last_scan_id": 2,
+                        "last_observation_count": 1,
                         "running": False,
                     }
                 )
@@ -131,15 +103,12 @@ class ReportingTests(unittest.TestCase):
                         0,
                     )
                 payload = json.loads(output.getvalue())
-                self.assertEqual(payload["service"]["ActiveState"], "active")
-                self.assertEqual(payload["history"]["successful_scans"], 1)
-                self.assertEqual(payload["history"]["failed_scans"], 1)
-                self.assertEqual(payload["history"]["last_error"], "timed out")
-                self.assertEqual(payload["runtime"]["last_commit_at"], "recent")
-                self.assertGreater(
-                    payload["storage"]["file_sizes_bytes"]["history.db-wal"], 0
-                )
-                self.assertGreater(payload["storage"]["disk_free_bytes"], 0)
+                self.assertEqual(payload["service"], "active")
+                self.assertEqual(payload["history"], {"successful": 1, "failed": 1})
+                self.assertEqual(payload["last_scan"]["status"], "timeout")
+                self.assertEqual(payload["last_scan"]["observations"], 1)
+                self.assertGreater(payload["storage"]["used_bytes"], 0)
+                self.assertGreater(payload["storage"]["free_bytes"], 0)
 
     def test_missing_or_invalid_status_does_not_create_database(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -164,8 +133,8 @@ class ReportingTests(unittest.TestCase):
                 ):
                     self.assertEqual(show_status(config, status, True), 0)
                 payload = json.loads(output.getvalue())
-                self.assertFalse(payload["runtime"]["available"])
-                self.assertFalse(payload["history"]["available"])
+                self.assertIsNone(payload["last_scan"])
+                self.assertIsNone(payload["history"])
             self.assertFalse(config.database_path.exists())
 
     def test_summary_supports_paths_with_uri_characters(self) -> None:

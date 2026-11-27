@@ -18,7 +18,7 @@ from model import Observation
 from storage.backup import send_backup
 from storage.database import MonthlyStorage
 from storage.history import summarize
-from system.status import _disk_status
+from system.status import _storage_status
 from tests.helpers import observation_history, sample_scan
 
 
@@ -62,7 +62,7 @@ class MonthlyCommandTests(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 load_config(config)
 
-    def test_collection_and_status_use_incremental_monthly_counts(self) -> None:
+    def test_collection_and_status_summarize_monthly_storage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "monthly"
             config = AppConfig(database_path=root, database_layout="monthly")
@@ -77,13 +77,9 @@ class MonthlyCommandTests(unittest.TestCase):
             self.assertEqual(
                 state["storage_metrics"]["collection_id"], summary["collection_id"]
             )
-            capacity = _disk_status(config, state)["capacity"]
-            assert isinstance(capacity, dict)
-            self.assertEqual(capacity["retained_observations"], 1)
-            self.assertEqual(capacity["estimate_status"], "unknown")
-            missing = _disk_status(config, {})["capacity"]
-            assert isinstance(missing, dict)
-            self.assertIsNone(missing["retained_observations"])
+            storage = _storage_status(config)
+            self.assertGreater(storage["used_bytes"], 0)
+            self.assertGreater(storage["free_bytes"], 0)
 
     def test_monthly_backup_transfers_complete_tar_and_cleans_temporary_files(
         self,

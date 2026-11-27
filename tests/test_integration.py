@@ -134,9 +134,7 @@ OUTPUT
                 text=True,
                 check=True,
             )
-            self.assertEqual(
-                json.loads(result.stdout)["history"]["successful_scans"], 2
-            )
+            self.assertEqual(json.loads(result.stdout)["history"]["successful"], 2)
 
     def test_signal_during_scan_records_cancellation_and_reaps_child(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

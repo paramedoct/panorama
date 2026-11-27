@@ -3,15 +3,12 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from config import AppConfig
 from model import Observation
 from storage.database import Storage
 from storage.metrics import StorageMetrics, logical_size
-from system.status import _growth_status
 from tests.helpers import sample_scan
 from tests.test_collector import simulated_collector
 
@@ -27,13 +24,6 @@ class StorageMetricsTests(unittest.TestCase):
                 collector.run()
             runtime = json.loads((root / "status.json").read_text())
             self.assertEqual(runtime["storage_metrics"]["retained_observations"], 2)
-            result = _growth_status(collector.config, runtime, 1000)
-            self.assertEqual(result["retained_observations"], 2)
-            self.assertEqual(result["estimate_unknown_reason"], "collector is stopped")
-            self.assertEqual(
-                result["first_observation_at"], "2026-01-01T00:00:00+00:00"
-            )
-            self.assertEqual(result["last_observation_at"], "2026-01-01T00:02:00+00:00")
 
     def test_counts_existing_and_new_records_without_repeated_full_scan(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -129,69 +119,6 @@ class StorageMetricsTests(unittest.TestCase):
                     )
                 self.assertEqual(result["measurement_seconds"], 0)
                 self.assertIsNone(result["growth_bytes_per_second"])
-
-    def test_status_validates_identity_freshness_progress_and_positive_rate(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history.db"
-            config = AppConfig(database_path=path)
-            with Storage(path) as store:
-                scan = sample_scan(Observation("aa:bb:cc:dd:ee:ff", 2412))
-                scan_id = store.save(scan)
-                metrics = StorageMetrics(store.connection, path, 0)
-                values = metrics.record(
-                    store.connection,
-                    monotonic_ms=60_000,
-                    observation_count=0,
-                    started_at=scan.started_at,
-                    scan_id=scan_id,
-                    successful_scans=0,
-                    failed_scans=0,
-                    success=True,
-                )
-                values["growth_bytes_per_second"] = 100
-                values["growth_unknown_reason"] = None
-                runtime: dict[str, object] = {
-                    "running": True,
-                    "updated_at": datetime.now(UTC).isoformat(),
-                    "storage_metrics": values,
-                }
-                result = _growth_status(config, runtime, 8_640_000)
-                self.assertEqual(result["retained_observations"], 1)
-                self.assertEqual(result["growth_bytes_per_day"], 8_640_000)
-                self.assertEqual(result["estimated_days_remaining"], 1)
-                cases: list[tuple[str, object]] = [
-                    ("running", False),
-                    (
-                        "updated_at",
-                        (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
-                    ),
-                    (
-                        "updated_at",
-                        (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-                    ),
-                    ("updated_at", "invalid"),
-                ]
-                for key, value in cases:
-                    with self.subTest(key=key, value=value):
-                        result = _growth_status(config, runtime | {key: value}, 100)
-                        self.assertIsNone(result["estimated_days_remaining"])
-                        self.assertEqual(result["retained_observations"], 1)
-                        self.assertIsNotNone(result["estimate_unknown_reason"])
-                for rate in (0, -1, float("nan"), float("inf"), "100", True):
-                    with self.subTest(rate=rate):
-                        values["growth_bytes_per_second"] = rate
-                        result = _growth_status(config, runtime, 100)
-                        self.assertIsNone(result["estimated_days_remaining"])
-                values["database_identity"] = "different"
-                result = _growth_status(config, runtime, 100)
-                self.assertIsNone(result["retained_observations"])
-                values["database_identity"] = metrics.identity
-                store.save(scan)
-                result = _growth_status(config, runtime, 100)
-                self.assertIsNone(result["retained_observations"])
-                self.assertIsNone(result["estimated_days_remaining"])
 
 
 if __name__ == "__main__":
