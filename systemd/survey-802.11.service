@@ -8,9 +8,9 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStartPre=/opt/survey-802.11/venv/bin/survey-802.11 prepare-interface
-ExecStart=/opt/survey-802.11/venv/bin/survey-802.11 collect
-ExecStopPost=/opt/survey-802.11/venv/bin/survey-802.11 restore-interface
+ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime prepare-interface
+ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect
+ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime restore-interface
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10

@@ -9,7 +9,7 @@ from threading import Event
 from typing import NoReturn
 from unittest.mock import Mock, patch
 
-from commands import main
+from runtime import main
 from system.indicator import Led, Monitor, Pattern, Snapshot, classify, indicate, sample
 
 

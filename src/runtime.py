@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import argparse
+import logging
+import sqlite3
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from threading import Event
+
+from collection.collector import Collector, shutdown_signals
+from collection.scanner import IwScanner
+from config import CONFIG, STATUS_PATH
+from system.indicator import indicate
+from system.interface import prepare_interface, restore_interface
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m runtime")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    collector = subparsers.add_parser("collect")
+    collector.add_argument("--status-path", type=Path, default=STATUS_PATH)
+    subparsers.add_parser("prepare-interface")
+    subparsers.add_parser("restore-interface")
+    indicator = subparsers.add_parser("indicate-status")
+    indicator.add_argument("--status-path", type=Path, default=STATUS_PATH)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = _parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    try:
+        if arguments.command == "restore-interface":
+            restore_interface()
+            return 0
+        if arguments.command == "prepare-interface":
+            prepare_interface(CONFIG.device)
+            return 0
+        stop = Event()
+        with shutdown_signals(stop):
+            if arguments.command == "indicate-status":
+                indicate(arguments.status_path, stop)
+            else:
+                Collector(
+                    CONFIG,
+                    IwScanner(CONFIG.device),
+                    arguments.status_path,
+                    stop=stop,
+                ).run()
+        return 0
+    except (
+        OSError,
+        RuntimeError,
+        sqlite3.Error,
+        subprocess.TimeoutExpired,
+    ) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

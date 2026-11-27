@@ -55,10 +55,12 @@ def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
         environment["PYTHONPATH"] = str(Path("src").resolve())
         interpreter = sys.executable
     runner = (
-        "import sys; from pathlib import Path; import commands; "
+        "import sys; from pathlib import Path; import commands, runtime; "
         "from config import AppConfig; "
-        "commands.CONFIG = AppConfig(database_path=Path(sys.argv.pop(1))); "
-        "raise SystemExit(commands.main())"
+        "config = AppConfig(database_path=Path(sys.argv.pop(1))); "
+        "commands.CONFIG = runtime.CONFIG = config; "
+        "target = runtime if sys.argv[1] == 'collect' else commands; "
+        "raise SystemExit(target.main())"
     )
     return [interpreter, "-c", runner, str(database)], environment
 

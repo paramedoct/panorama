@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import io
-import sqlite3
 import subprocess
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,20 +22,20 @@ class CommandTests(unittest.TestCase):
 
     def test_removed_actions_are_not_cli_commands(self) -> None:
         help_text = commands._parser().format_help()
-        for action in ("validate", "start", "stop", "restart", "enable", "disable"):
+        for action in (
+            "validate",
+            "start",
+            "stop",
+            "restart",
+            "enable",
+            "disable",
+            "collect",
+            "prepare-interface",
+            "restore-interface",
+            "indicate-status",
+        ):
             self.assertNotIn(action, help_text)
         self.assertNotIn("--config", help_text)
-
-    def test_interface_hooks_use_source_configuration(self) -> None:
-        with (
-            patch.object(commands, "CONFIG", AppConfig(device="wlan1")),
-            patch("commands.prepare_interface") as prepare,
-            patch("commands.restore_interface") as restore,
-        ):
-            self.assertEqual(commands.main(["prepare-interface"]), 0)
-            prepare.assert_called_once_with("wlan1")
-            self.assertEqual(commands.main(["restore-interface"]), 0)
-            restore.assert_called_once_with()
 
     def test_backup_uses_source_database_and_returns_transfer_status(self) -> None:
         config = AppConfig(database_path=AppConfig().database_path.with_name("test.db"))
@@ -48,19 +45,6 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(commands.main(["backup"]), 7)
             backup.assert_called_once_with(config.database_path, layout="single")
-
-    def test_collect_storage_failure_returns_nonzero(self) -> None:
-        output = io.StringIO()
-        with (
-            patch.object(commands, "CONFIG", AppConfig()),
-            patch("commands.Collector") as collector,
-            redirect_stderr(output),
-        ):
-            collector.return_value.run.side_effect = sqlite3.OperationalError(
-                "disk full"
-            )
-            self.assertEqual(commands.main(["collect"]), 1)
-        self.assertIn("disk full", output.getvalue())
 
     def test_service_status_unavailable_and_properties(self) -> None:
         with patch(

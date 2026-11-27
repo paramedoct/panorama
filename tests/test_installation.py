@@ -120,8 +120,11 @@ fi
             "ReadWritePaths=/var/lib/survey-802.11 /run/survey-802.11",
             "Restart=on-failure",
             "After=local-fs.target NetworkManager.service",
-            "ExecStartPre=/opt/survey-802.11/venv/bin/survey-802.11 prepare-interface",
-            "ExecStopPost=/opt/survey-802.11/venv/bin/survey-802.11 restore-interface",
+            "ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime "
+            "prepare-interface",
+            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect",
+            "ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime "
+            "restore-interface",
             "RuntimeDirectoryPreserve=yes",
         ):
             self.assertIn(directive, service)
@@ -130,6 +133,7 @@ fi
         indicator = Path("systemd/survey-802.11-indicator.service").read_text()
         for directive in (
             "RestartSec=1",
+            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime indicate-status",
             "CapabilityBoundingSet=",
             "ReadOnlyPaths=/sys",
             "ReadWritePaths=-/sys/class/leds/ACT -/sys/class/leds/led0",
