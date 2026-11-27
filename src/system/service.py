@@ -1,9 +1,21 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 
 SERVICE_NAME = "survey-802.11.service"
+
+
+def notify_ready() -> None:
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+        channel.settimeout(2)
+        channel.sendto(b"READY=1", address)
 
 
 def service_status() -> dict[str, str]:

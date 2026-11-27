@@ -27,6 +27,11 @@ all:
 	  indicator_was_active=true
 	  systemctl stop survey-802.11-indicator.service
 	fi
+	ble_was_active=false
+	if systemctl is-active --quiet survey-ble.service; then
+	  ble_was_active=true
+	  systemctl stop survey-ble.service
+	fi
 	install -d -m 0755 "$(DESTDIR)/opt/survey-802.11" \
 	  "$(DESTDIR)/etc/systemd/system" \
 	  "$(DESTDIR)/usr/local/bin"
@@ -40,12 +45,17 @@ all:
 	  "$(DESTDIR)/etc/systemd/system/survey-802.11.service"
 	install -m 0644 "$(ROOT_DIR)/systemd/survey-802.11-indicator.service" \
 	  "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service"
+	install -m 0644 "$(ROOT_DIR)/systemd/survey-ble.service" \
+	  "$(DESTDIR)/etc/systemd/system/survey-ble.service"
 	systemctl daemon-reload
 	if [ "$$indicator_was_active" = true ]; then
 	  systemctl start survey-802.11-indicator.service
 	fi
 	if [ "$$was_active" = true ]; then
 	  systemctl start survey-802.11.service
+	fi
+	if [ "$$ble_was_active" = true ]; then
+	  systemctl start survey-ble.service
 	fi
 
 clean:
@@ -62,8 +72,12 @@ clean:
 	if [ -e "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service" ]; then
 	  systemctl disable --now survey-802.11-indicator.service
 	fi
+	if [ -e "$(DESTDIR)/etc/systemd/system/survey-ble.service" ]; then
+	  systemctl disable --now survey-ble.service
+	fi
 	rm -f "$(DESTDIR)/etc/systemd/system/survey-802.11.service" \
 	  "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service" \
+	  "$(DESTDIR)/etc/systemd/system/survey-ble.service" \
 	  "$(DESTDIR)/usr/local/bin/survey-802.11"
 	rm -rf "$(DESTDIR)/opt/survey-802.11"
 	systemctl daemon-reload

@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import io
+import json
+import socket
 import sqlite3
+import tempfile
 import unittest
 from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
 
 import runtime
-from config import BLE_DATABASE_PATH, AppConfig
+from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, AppConfig
+from model import ScanError
+from system.service import notify_ready
 
 
 class RuntimeCommandTests(unittest.TestCase):
@@ -15,7 +21,46 @@ class RuntimeCommandTests(unittest.TestCase):
         with patch("runtime.BleCollector") as collector:
             self.assertEqual(runtime.main(["collect-ble"]), 0)
             self.assertEqual(collector.call_args.args[0], BLE_DATABASE_PATH)
-            collector.return_value.run.assert_called_once_with()
+            self.assertEqual(collector.call_args.kwargs["status_path"], BLE_STATUS_PATH)
+            collector.return_value.run.assert_called_once_with(ready=notify_ready)
+
+    def test_collect_ble_reports_busy_adapter_as_startup_failure(self) -> None:
+        error = "hci0 is in use by BlueZ or another process"
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("runtime.notify_ready") as ready,
+            patch(
+                "collection.ble_collector.open_ble_scanner",
+                side_effect=ScanError(error),
+            ),
+            redirect_stderr(output),
+        ):
+            status_path = Path(directory) / "ble-status.json"
+            self.assertEqual(
+                runtime.main(["collect-ble", "--status-path", str(status_path)]), 1
+            )
+            self.assertIn(error, output.getvalue())
+            ready.assert_not_called()
+            state = json.loads(status_path.read_text())
+            self.assertFalse(state["running"])
+            self.assertEqual(state["last_error"], error)
+            self.assertIsNone(state["last_scan_id"])
+
+    def test_notify_ready_sends_systemd_datagram(self) -> None:
+        for address, destination in (
+            ("/run/notify", "/run/notify"),
+            ("@notify", "\0notify"),
+        ):
+            with (
+                self.subTest(address=address),
+                patch.dict("os.environ", NOTIFY_SOCKET=address),
+                patch("system.service.socket.socket") as open_socket,
+            ):
+                notify_ready()
+                open_socket.assert_called_once_with(socket.AF_UNIX, socket.SOCK_DGRAM)
+                channel = open_socket.return_value.__enter__.return_value
+                channel.sendto.assert_called_once_with(b"READY=1", destination)
 
     def test_interface_hooks_use_source_configuration(self) -> None:
         with (

@@ -65,6 +65,8 @@ fi
             self.assertTrue(service.exists())
             indicator = service.with_name("survey-802.11-indicator.service")
             self.assertTrue(indicator.exists())
+            ble = service.with_name("survey-ble.service")
+            self.assertTrue(ble.exists())
             self.assertTrue(command.is_symlink())
             self.assertFalse((destination / "etc/survey-802.11").exists())
             history = log.read_text()
@@ -77,6 +79,8 @@ fi
             data = destination / "var/lib/survey-802.11/db.sqlite3"
             data.parent.mkdir(parents=True)
             data.write_bytes(b"retained database")
+            ble_data = data.with_name("ble.sqlite3")
+            ble_data.write_bytes(b"retained ble database")
             environment["SURVEY_TEST_ACTIVE"] = "1"
             subprocess.run(["make"], env=environment, capture_output=True, check=True)
             self.assertEqual(data.read_bytes(), b"retained database")
@@ -88,14 +92,18 @@ fi
             self.assertIn(
                 "systemctl start survey-802.11-indicator.service", log.read_text()
             )
+            self.assertIn("systemctl stop survey-ble.service", log.read_text())
+            self.assertIn("systemctl start survey-ble.service", log.read_text())
             subprocess.run(
                 ["make", "clean"], env=environment, capture_output=True, check=True
             )
             self.assertFalse(service.exists())
             self.assertFalse(indicator.exists())
+            self.assertFalse(ble.exists())
             self.assertFalse(command.is_symlink())
             self.assertFalse((destination / "opt/survey-802.11").exists())
             self.assertEqual(data.read_bytes(), b"retained database")
+            self.assertEqual(ble_data.read_bytes(), b"retained ble database")
             self.assertIn(
                 "systemctl disable --now survey-802.11.service", log.read_text()
             )
@@ -103,6 +111,7 @@ fi
                 "systemctl disable --now survey-802.11-indicator.service",
                 log.read_text(),
             )
+            self.assertIn("systemctl disable --now survey-ble.service", log.read_text())
 
     def test_service_capabilities_and_write_boundaries(self) -> None:
         service = Path("systemd/survey-802.11.service").read_text()
@@ -136,6 +145,22 @@ fi
             self.assertIn(directive, indicator)
         self.assertNotIn("PartOf=", indicator)
         self.assertNotIn("BindsTo=", indicator)
+        ble = Path("systemd/survey-ble.service").read_text()
+        for directive in (
+            "Type=notify",
+            "NotifyAccess=main",
+            "CapabilityBoundingSet=CAP_NET_ADMIN",
+            "RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX",
+            "ProtectSystem=strict",
+            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect-ble",
+            "RuntimeDirectoryPreserve=yes",
+            "WantedBy=multi-user.target",
+        ):
+            self.assertIn(directive, ble)
+        self.assertNotIn("survey-ble", service)
+        self.assertNotIn("survey-ble", indicator)
+        self.assertNotIn("PartOf=", ble)
+        self.assertNotIn("BindsTo=", ble)
 
     def test_make_dry_runs_and_invalid_target(self) -> None:
         for target in ([], ["clean"]):

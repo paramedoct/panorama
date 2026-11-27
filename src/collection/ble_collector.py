@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from threading import Event
@@ -9,6 +11,7 @@ from collection.ble_scanner import BleScanner, open_ble_scanner
 from collection.collector import Clock, SystemClock
 from model import BleReport, BleScan, ScanError, ScanStatus
 from storage.ble_database import open_ble_database, save_ble_scan
+from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
 _INTERVAL_MS = 60_000
@@ -17,11 +20,37 @@ _DURATION_S = 15
 
 class BleCollector:
     def __init__(
-        self, database_path: Path, stop: Event, *, clock: Clock | None = None
+        self,
+        database_path: Path,
+        stop: Event,
+        *,
+        status_path: Path,
+        clock: Clock | None = None,
     ) -> None:
         self.database_path = database_path
         self.stop = stop
+        self.status_path = status_path
         self.clock = clock if clock is not None else SystemClock()
+        self.state: dict[str, object] = {
+            "device": "hci0",
+            "database_path": str(database_path),
+            "running": False,
+            "started_at": self.clock.timestamp(),
+            "last_error": None,
+            "last_error_at": None,
+            "last_scan_id": None,
+            "last_scan_at": None,
+            "last_scan_status": None,
+            "last_observation_count": None,
+        }
+
+    def _publish(self) -> None:
+        self.state["updated_at"] = self.clock.timestamp()
+        write_status(self.status_path, self.state)
+
+    def _record_error(self, error: str) -> None:
+        self.state["last_error"] = error
+        self.state["last_error_at"] = self.clock.timestamp()
 
     def _scan(self, scanner: BleScanner) -> BleScan:
         started_at = self.clock.timestamp()
@@ -38,15 +67,22 @@ class BleCollector:
             _LOG.warning("BLE scan %s: %s", status, error)
         return BleScan(started_at, self.clock.timestamp(), status, error, reports)
 
-    def run(self) -> None:
-        if self.stop.is_set():
-            return
+    def run(self, *, ready: Callable[[], None] | None = None) -> None:
         try:
+            self._publish()
+            if self.stop.is_set():
+                return
             with ExitStack() as channel:
                 scanner: BleScanner | None = channel.enter_context(
                     open_ble_scanner(self.stop)
                 )
                 with open_ble_database(self.database_path) as connection:
+                    if self.stop.is_set():
+                        return
+                    self.state["running"] = True
+                    self._publish()
+                    if ready is not None:
+                        ready()
                     deadline = self.clock.monotonic_ms()
                     while not self.stop.is_set():
                         self.clock.wait(
@@ -61,7 +97,16 @@ class BleCollector:
                         if scan.status != "success":
                             channel.close()
                             scanner = None
-                        save_ble_scan(connection, scan)
+                        scan_id = save_ble_scan(connection, scan)
+                        self.state.update(
+                            last_scan_id=scan_id,
+                            last_scan_at=scan.finished_at,
+                            last_scan_status=scan.status,
+                            last_observation_count=len(scan.reports),
+                        )
+                        if scan.error is not None:
+                            self._record_error(scan.error)
+                        self._publish()
                         deadline += _INTERVAL_MS
                         now = self.clock.monotonic_ms()
                         if deadline < now:
@@ -71,4 +116,14 @@ class BleCollector:
                             deadline += skipped * _INTERVAL_MS
         except ScanError as error:
             if error.status != "cancelled":
+                self._record_error(str(error))
                 raise
+        except (OSError, RuntimeError, sqlite3.Error) as error:
+            self._record_error(str(error))
+            raise
+        finally:
+            self.state["running"] = False
+            try:
+                self._publish()
+            except OSError:
+                _LOG.exception("cannot publish final BLE status")

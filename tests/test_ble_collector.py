@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -62,9 +63,23 @@ class BleCollectorTests(unittest.TestCase):
             self.assertLogs("collection.ble_collector", level="WARNING"),
         ):
             database = Path(directory) / BLE_DATABASE_PATH.name
-            BleCollector(database, stop, clock=clock).run()
+            status_path = Path(directory) / "ble-status.json"
+
+            def ready() -> None:
+                self.assertEqual(channel_events, ["open"])
+                self.assertTrue(database.exists())
+                self.assertTrue(json.loads(status_path.read_text())["running"])
+
+            BleCollector(database, stop, status_path=status_path, clock=clock).run(
+                ready=ready
+            )
             self.assertEqual(starts, [0, 60_000, 120_000, 180_000])
             self.assertEqual(channel_events, ["open", "close", "open", "close"])
+            state = json.loads(status_path.read_text())
+            self.assertFalse(state["running"])
+            self.assertEqual(state["last_scan_id"], 4)
+            self.assertEqual(state["last_scan_status"], "cancelled")
+            self.assertEqual(state["last_error"], "signal")
             with closing(sqlite3.connect(database)) as connection:
                 self.assertEqual(
                     connection.execute(

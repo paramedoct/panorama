@@ -1,0 +1,37 @@
+[Unit]
+Description=Passive Bluetooth Low Energy survey collector
+After=local-fs.target hciuart.service bluetooth.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect-ble
+TimeoutStartSec=30
+TimeoutStopSec=10
+RuntimeDirectory=survey-802.11
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=survey-802.11
+StateDirectoryMode=0750
+User=root
+Group=root
+UMask=0027
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

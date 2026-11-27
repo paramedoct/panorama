@@ -12,9 +12,10 @@ from threading import Event
 from collection.ble_collector import BleCollector
 from collection.collector import Collector, shutdown_signals
 from collection.scanner import IwScanner
-from config import BLE_DATABASE_PATH, CONFIG, STATUS_PATH
+from config import BLE_DATABASE_PATH, BLE_STATUS_PATH, CONFIG, STATUS_PATH
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
+from system.service import notify_ready
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -22,7 +23,8 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     collector = subparsers.add_parser("collect")
     collector.add_argument("--status-path", type=Path, default=STATUS_PATH)
-    subparsers.add_parser("collect-ble")
+    ble_collector = subparsers.add_parser("collect-ble")
+    ble_collector.add_argument("--status-path", type=Path, default=BLE_STATUS_PATH)
     subparsers.add_parser("prepare-interface")
     subparsers.add_parser("restore-interface")
     indicator = subparsers.add_parser("indicate-status")
@@ -47,7 +49,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if arguments.command == "indicate-status":
                 indicate(arguments.status_path, stop)
             elif arguments.command == "collect-ble":
-                BleCollector(BLE_DATABASE_PATH, stop).run()
+                BleCollector(
+                    BLE_DATABASE_PATH, stop, status_path=arguments.status_path
+                ).run(ready=notify_ready)
             else:
                 Collector(
                     CONFIG,
