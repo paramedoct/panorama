@@ -44,6 +44,37 @@ class Scan:
 
 
 @dataclass(frozen=True)
+class BleLocalName:
+    text: str
+    complete: bool
+
+
+def ble_local_name(data: bytes) -> BleLocalName | None:
+    shortened = None
+    offset = 0
+    while offset < len(data):
+        length = data[offset]
+        end = offset + 1 + length
+        if length == 0 or end > len(data):
+            break
+        kind = data[offset + 1]
+        raw = data[offset + 2 : end]
+        offset = end
+        if kind not in (0x08, 0x09):
+            continue
+        try:
+            name = raw.rstrip(b"\0").decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if not name.strip() or not name.isprintable() or "\ufffd" in name:
+            continue
+        if kind == 0x09:
+            return BleLocalName(name, complete=True)
+        shortened = BleLocalName(name, complete=False)
+    return shortened
+
+
+@dataclass(frozen=True)
 class BleReport:
     address_type: int
     address: str
@@ -51,6 +82,7 @@ class BleReport:
     advertising_type: int
     rssi_dbm: int | None
     advertising_data: bytes
+    local_name: BleLocalName | None = None
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from collection.ble_scanner import (
     open_ble_scanner,
     parse_advertising_reports,
 )
-from model import ScanError
+from model import BleLocalName, ScanError, ble_local_name
 
 
 def _packet(event: int, data: bytes) -> bytes:
@@ -76,7 +76,10 @@ class BleScannerTests(unittest.TestCase):
             _complete(0x200B),
             _complete(0x200C),
             _packet(
-                0x3E, b"\x02\x02" + _report(0, 0, b"old", -70) + _report(0, 1, b"", -50)
+                0x3E,
+                b"\x02\x02"
+                + _report(0, 0, b"\x04\x09Tag", -70)
+                + _report(0, 1, b"", -50),
             ),
             _packet(0x3E, b"\x02\x01" + _report(2, 0, b"new", -65)),
             _complete(0x200C),
@@ -89,12 +92,33 @@ class BleScannerTests(unittest.TestCase):
         ):
             public, random = self.scanner.scan(15, self.stop)
         self.assertEqual((public.advertising_data, public.rssi_dbm), (b"new", -65))
+        self.assertEqual(public.local_name, BleLocalName("Tag", complete=True))
+        self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
         commands = [call.args[0] for call in self.sock.send.call_args_list]
         self.assertEqual(commands[3], bytes.fromhex("010b200700500050000000"))
         self.assertEqual(
             commands[4:], [b"\x01\x0c\x20\x02\x01\x00", b"\x01\x0c\x20\x02\x00\x00"]
         )
+
+    def test_local_name_handles_utf8_padding_and_invalid_names(self) -> None:
+        utf8_name = "\u2605 Tag".encode()
+        padded = bytes((len(utf8_name) + 3, 0x09)) + utf8_name + b"\x00\x00"
+        self.assertEqual(
+            ble_local_name(padded), BleLocalName("\u2605 Tag", complete=True)
+        )
+        for bad in (
+            b"\x02\x09\x00",
+            b"\x02\x09\xc3",
+            b"\x04\x09\xef\xbf\xbd",
+            b"\x02\x09\t",
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(ble_local_name(bad))
+                self.assertEqual(
+                    ble_local_name(bad + b"\x04\x08Tag"),
+                    BleLocalName("Tag", complete=False),
+                )
 
     def test_command_timeout_and_rejection(self) -> None:
         for status in ("timeout", "failed"):

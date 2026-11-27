@@ -8,10 +8,11 @@ import struct
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from threading import Event
 
-from model import BleReport, ScanError
+from model import BleReport, ScanError, ble_local_name
 
 _LOG = logging.getLogger(__name__)
 _HCI_CHANNEL_USER = 1
@@ -59,6 +60,7 @@ def parse_advertising_reports(
         if len(payload) <= data_end:
             raise ScanError("truncated LE Advertising Report data")
         rssi = int.from_bytes(payload[data_end : data_end + 1], signed=True)
+        advertising_data = payload[offset + 9 : data_end]
         reports.append(
             BleReport(
                 address_type=payload[offset + 1],
@@ -66,7 +68,8 @@ def parse_advertising_reports(
                 received_at=received_at,
                 advertising_type=payload[offset],
                 rssi_dbm=None if rssi == 127 else rssi,
-                advertising_data=payload[offset + 9 : data_end],
+                advertising_data=advertising_data,
+                local_name=ble_local_name(advertising_data),
             )
         )
         offset = data_end + 1
@@ -172,7 +175,15 @@ class BleScanner:
                 event = _event(packet)
                 if event is not None and event[0] == _LE_META_EVENT:
                     for report in parse_advertising_reports(event[1], received_at):
-                        latest[report.address_type, report.address] = report
+                        identity = (report.address_type, report.address)
+                        previous = latest.get(identity)
+                        previous_name = previous.local_name if previous else None
+                        name = report.local_name
+                        if previous_name is not None and (
+                            name is None or previous_name.complete > name.complete
+                        ):
+                            report = replace(report, local_name=previous_name)
+                        latest[identity] = report
         except BaseException:
             try:
                 self._command(_LE_SET_SCAN_ENABLE, b"\x00\x00")

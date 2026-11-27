@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import io
+import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from model import BleReport, BleScan
+from model import BleLocalName, BleReport, BleScan
 from storage.ble_database import open_ble_database, save_ble_scan
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
@@ -78,6 +79,59 @@ class BleHistoryTests(unittest.TestCase):
         self.assertEqual(first.split()[2:], ["2", "-43", "0208410609416c706861"])
         self.assertEqual(second.split()[2:], ["1", "-60", "04094f6c64"])
         self.assertIn("-14", self._log("--address", _ADDRESS, "--address-type", "1"))
+
+    def test_name_from_earlier_packet_survives_later_unnamed_and_shortened_reports(
+        self,
+    ) -> None:
+        at = datetime(2026, 1, 1, tzinfo=UTC)
+        report = BleReport(
+            0, _ADDRESS, at, 0, -48, b"\x02\x01\x06", BleLocalName("Tag", complete=True)
+        )
+        with open_ble_database(self.database) as connection:
+            for observed in (
+                report,
+                BleReport(0, _ADDRESS, at, 0, -47, b"\x02\x08T"),
+                BleReport(0, _ADDRESS, at, 0, -46, b"\x02\x09\x00"),
+            ):
+                save_ble_scan(
+                    connection,
+                    BleScan(
+                        at.isoformat(), at.isoformat(), "success", None, (observed,)
+                    ),
+                )
+        self.assertEqual(
+            self._log().splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Tag"]
+        )
+        self.assertIn(
+            "020106", self._log("--address", _ADDRESS, "--address-type", "public")
+        )
+
+    def test_legacy_database_recovers_previous_name_before_and_after_upgrade(
+        self,
+    ) -> None:
+        self._seed()
+        at = datetime(2026, 1, 4, tzinfo=UTC)
+        report = BleReport(0, _ADDRESS, at, 0, -48, b"")
+        with open_ble_database(self.database) as connection:
+            save_ble_scan(
+                connection,
+                BleScan(at.isoformat(), at.isoformat(), "success", None, (report,)),
+            )
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("DROP TABLE advertised_name")
+            connection.execute("PRAGMA user_version = 0")
+        before = self._log()
+        self.assertEqual(
+            before.splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Alpha"]
+        )
+        with open_ble_database(self.database) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT name FROM advertised_name WHERE address = ?", (_ADDRESS,)
+                ).fetchall(),
+                [("Alpha",)],
+            )
+        self.assertEqual(self._log(), before)
 
     def test_both_filters_are_required_and_validated(self) -> None:
         for options, error in (
