@@ -7,10 +7,16 @@ from contextlib import redirect_stderr
 from unittest.mock import patch
 
 import runtime
-from config import AppConfig
+from config import BLE_DATABASE_PATH, AppConfig
 
 
 class RuntimeCommandTests(unittest.TestCase):
+    def test_collect_ble_uses_the_ble_database(self) -> None:
+        with patch("runtime.BleCollector") as collector:
+            self.assertEqual(runtime.main(["collect-ble"]), 0)
+            self.assertEqual(collector.call_args.args[0], BLE_DATABASE_PATH)
+            collector.return_value.run.assert_called_once_with()
+
     def test_interface_hooks_use_source_configuration(self) -> None:
         with (
             patch.object(runtime, "CONFIG", AppConfig(device="wlan1")),

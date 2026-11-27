@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 ScanStatus = Literal["success", "failed", "timeout", "cancelled"]
@@ -40,3 +41,22 @@ class Scan:
     status: ScanStatus
     error: str | None = None
     observations: tuple[Observation, ...] = ()
+
+
+@dataclass(frozen=True)
+class BleReport:
+    address_type: int
+    address: str
+    received_at: datetime
+    advertising_type: int
+    rssi_dbm: int | None
+    advertising_data: bytes
+
+
+@dataclass(frozen=True)
+class BleScan:
+    started_at: str
+    finished_at: str
+    status: ScanStatus
+    error: str | None
+    reports: tuple[BleReport, ...]

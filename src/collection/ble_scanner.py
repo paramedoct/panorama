@@ -8,11 +8,10 @@ import struct
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import Event
 
-from model import ScanError
+from model import BleReport, ScanError
 
 _LOG = logging.getLogger(__name__)
 _HCI_CHANNEL_USER = 1
@@ -30,16 +29,6 @@ _LE_SET_SCAN_PARAMETERS = 0x200B
 _LE_SET_SCAN_ENABLE = 0x200C
 _COMMAND_TIMEOUT_S = 2.0
 _STOP_POLL_S = 0.2
-
-
-@dataclass(frozen=True)
-class BleReport:
-    address_type: int
-    address: str
-    received_at: datetime
-    advertising_type: int
-    rssi_dbm: int | None
-    advertising_data: bytes
 
 
 def _event(packet: bytes) -> tuple[int, bytes] | None:
