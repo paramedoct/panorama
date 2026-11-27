@@ -57,13 +57,7 @@ class BtHistoryTests(unittest.TestCase):
     def _log(self, *arguments: str) -> str:
         output = io.StringIO()
         with redirect_stdout(output):
-            self.assertEqual(commands.main(["log", "ble", *arguments]), 0)
-        return output.getvalue()
-
-    def _bluetooth_log(self) -> str:
-        output = io.StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(commands.main(["log", "bluetooth"]), 0)
+            self.assertEqual(commands.main(["log", "bt", *arguments]), 0)
         return output.getvalue()
 
     def test_combined_history_distinguishes_classic_and_ble_at_same_address(
@@ -80,18 +74,28 @@ class BtHistoryTests(unittest.TestCase):
                     "success",
                     None,
                     (),
-                    (ClassicReport(_ADDRESS, at, -60, b""),),
+                    (ClassicReport(_ADDRESS, at, -60, b"\x02\x09S"),),
                     ((_ADDRESS, BtLocalName("Classic Speaker", complete=True)),),
                 ),
             )
-        header, classic, _, public, random = self._bluetooth_log().splitlines()
+        header, classic, _, public, random = self._log().splitlines()
         self.assertIn("TRANSPORT", header)
         self.assertEqual(
             classic.split()[2:], ["1", _ADDRESS, "classic", "-", "Classic", "Speaker"]
         )
         self.assertEqual(public.split()[2:], ["2", _ADDRESS, "ble", "public", "Alpha"])
         self.assertEqual(random.split()[2:], ["1", _ADDRESS, "ble", "random"])
-        self.assertNotIn("Classic Speaker", self._log())
+        _, classic_detail, public_detail, random_detail, _ = self._log(
+            "--address", _ADDRESS
+        ).splitlines()
+        self.assertEqual(
+            classic_detail.split()[2:], ["4", "classic", "-", "-60", "020953"]
+        )
+        self.assertEqual(public_detail.split()[2:6], ["2", "ble", "public", "-43"])
+        self.assertEqual(random_detail.split()[2:6], ["2", "ble", "random", "-14"])
+        self.assertNotIn(
+            "classic", self._log("--address", _ADDRESS, "--address-type", "public")
+        )
 
     def test_list_shows_recent_devices_by_address_type_with_names_and_counts(
         self,
@@ -99,9 +103,11 @@ class BtHistoryTests(unittest.TestCase):
         self._seed()
         _, first, second, third = self._log().splitlines()
         self.assertIn("2026-01-03", first)
-        self.assertEqual(first.split()[2:], ["1", "11:22:33:44:55:66", "public", "Tag"])
-        self.assertEqual(second.split()[2:], ["2", _ADDRESS, "public", "Alpha"])
-        self.assertEqual(third.split()[2:], ["1", _ADDRESS, "random"])
+        self.assertEqual(
+            first.split()[2:], ["1", "11:22:33:44:55:66", "ble", "public", "Tag"]
+        )
+        self.assertEqual(second.split()[2:], ["2", _ADDRESS, "ble", "public", "Alpha"])
+        self.assertEqual(third.split()[2:], ["1", _ADDRESS, "ble", "random"])
 
     def test_detail_filters_by_both_fields_and_shows_rssi_and_raw_hex(self) -> None:
         self._seed()
@@ -109,8 +115,12 @@ class BtHistoryTests(unittest.TestCase):
             "--address", _ADDRESS.lower(), "--address-type", "public"
         ).splitlines()
         self.assertIn("2026-01-02", first)
-        self.assertEqual(first.split()[2:], ["2", "-43", "0208410609416c706861"])
-        self.assertEqual(second.split()[2:], ["1", "-60", "04094f6c64"])
+        self.assertEqual(
+            first.split()[2:], ["2", "ble", "public", "-43", "0208410609416c706861"]
+        )
+        self.assertEqual(
+            second.split()[2:], ["1", "ble", "public", "-60", "04094f6c64"]
+        )
         self.assertIn("-14", self._log("--address", _ADDRESS, "--address-type", "1"))
 
     def test_name_from_earlier_packet_survives_later_unnamed_and_shortened_reports(
@@ -133,7 +143,8 @@ class BtHistoryTests(unittest.TestCase):
                     ),
                 )
         self.assertEqual(
-            self._log().splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Tag"]
+            self._log().splitlines()[1].split()[2:],
+            ["3", _ADDRESS, "ble", "public", "Tag"],
         )
         self.assertIn(
             "020106", self._log("--address", _ADDRESS, "--address-type", "public")
@@ -156,14 +167,12 @@ class BtHistoryTests(unittest.TestCase):
             connection.execute("DROP TABLE classic_name")
             connection.execute("PRAGMA user_version = 0")
         before = self._log()
-        combined_before = self._bluetooth_log()
         self.assertEqual(
-            combined_before.splitlines()[1].split()[2:],
+            before.splitlines()[1].split()[2:],
             ["3", _ADDRESS, "ble", "public", "Alpha"],
         )
-        self.assertEqual(
-            before.splitlines()[1].split()[2:], ["3", _ADDRESS, "public", "Alpha"]
-        )
+        details_before = self._log("--address", _ADDRESS)
+        self.assertIn("0208410609416c706861", details_before)
         with open_bt_database(self.database) as connection:
             self.assertEqual(
                 connection.execute(
@@ -172,12 +181,11 @@ class BtHistoryTests(unittest.TestCase):
                 [("Alpha",)],
             )
         self.assertEqual(self._log(), before)
-        self.assertEqual(self._bluetooth_log(), combined_before)
+        self.assertEqual(self._log("--address", _ADDRESS), details_before)
 
-    def test_both_filters_are_required_and_validated(self) -> None:
+    def test_address_type_requires_a_valid_address(self) -> None:
         for options, error in (
-            (["--address", _ADDRESS], "together"),
-            (["--address-type", "random"], "together"),
+            (["--address-type", "random"], "--address-type requires --address"),
             (["--address-type", "256"], "0 to 255"),
             (["--address", "invalid"], "expected a Bluetooth address"),
         ):
@@ -187,14 +195,14 @@ class BtHistoryTests(unittest.TestCase):
                 redirect_stderr(output),
                 self.assertRaises(SystemExit) as raised,
             ):
-                commands.main(["log", "ble", *options])
+                commands.main(["log", "bt", *options])
             self.assertEqual(raised.exception.code, 2)
             self.assertIn(error, output.getvalue())
 
     def test_missing_history_is_empty_and_does_not_create_database(self) -> None:
-        self.assertEqual(self._log(), "No BLE devices observed.\n")
+        self.assertEqual(self._log(), "No Bluetooth devices observed.\n")
         self.assertEqual(
-            self._log("--address", _ADDRESS, "--address-type", "public"),
-            "No BLE observations found.\n",
+            self._log("--address", _ADDRESS),
+            "No Bluetooth observations found.\n",
         )
         self.assertFalse(self.database.exists())

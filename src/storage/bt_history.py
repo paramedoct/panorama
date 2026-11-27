@@ -20,11 +20,12 @@ class BluetoothDevice:
 
 
 @dataclass(frozen=True)
-class BleObservation:
+class BluetoothObservation:
     scan_id: int
     received_at: datetime
+    address_type: int | None
     rssi_dbm: int | None
-    advertising_data: bytes
+    data: bytes
 
 
 def _list_ble_devices(connection: sqlite3.Connection) -> list[BluetoothDevice]:
@@ -49,12 +50,14 @@ def _list_ble_devices(connection: sqlite3.Connection) -> list[BluetoothDevice]:
     ]
 
 
-def list_ble_devices(path: Path) -> list[BluetoothDevice]:
-    if not path.exists():
-        return []
-    with closing(connect_readonly(path)) as connection:
-        connection.execute("BEGIN")
-        return _list_ble_devices(connection)
+def _has_classic_history(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_schema "
+            "WHERE name = 'classic_observation' AND type = 'table'"
+        ).fetchone()
+        is not None
+    )
 
 
 def list_bluetooth_devices(path: Path) -> list[BluetoothDevice]:
@@ -63,13 +66,7 @@ def list_bluetooth_devices(path: Path) -> list[BluetoothDevice]:
     with closing(connect_readonly(path)) as connection:
         connection.execute("BEGIN")
         devices = _list_ble_devices(connection)
-        if (
-            connection.execute(
-                "SELECT 1 FROM sqlite_schema "
-                "WHERE name = 'classic_observation' AND type = 'table'"
-            ).fetchone()
-            is None
-        ):
+        if not _has_classic_history(connection):
             return devices
         rows = connection.execute(
             """
@@ -87,22 +84,34 @@ def list_bluetooth_devices(path: Path) -> list[BluetoothDevice]:
         return sorted(devices, key=lambda device: device.received_at, reverse=True)
 
 
-def list_ble_observations(
-    path: Path, address: str, address_type: int
-) -> list[BleObservation]:
+def list_bluetooth_observations(
+    path: Path, address: str, address_type: int | None
+) -> list[BluetoothObservation]:
     if not path.exists():
         return []
     with closing(connect_readonly(path)) as connection:
-        rows = connection.execute(
-            """
-            SELECT scan_id, received_at, rssi_dbm, advertising_data
+        connection.execute("BEGIN")
+        query = """
+            SELECT scan_id, received_at, address_type, rssi_dbm, advertising_data
             FROM observation
-            WHERE address_type = ? AND address = ?
-            ORDER BY received_at DESC, scan_id DESC
-            """,
-            (address_type, address),
+            WHERE address = ?
+        """
+        parameters: tuple[str | int, ...] = (address,)
+        if address_type is not None:
+            query += " AND address_type = ?"
+            parameters += (address_type,)
+        elif _has_classic_history(connection):
+            query += """
+                UNION ALL
+                SELECT scan_id, received_at, NULL, rssi_dbm, inquiry_data
+                FROM classic_observation
+                WHERE address = ?
+            """
+            parameters += (address,)
+        rows = connection.execute(
+            query + " ORDER BY received_at DESC, scan_id DESC, address_type", parameters
         )
         return [
-            BleObservation(scan_id, datetime.fromisoformat(at), rssi, data)
-            for scan_id, at, rssi, data in rows
+            BluetoothObservation(scan_id, datetime.fromisoformat(at), kind, rssi, data)
+            for scan_id, at, kind, rssi, data in rows
         ]

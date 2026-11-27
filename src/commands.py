@@ -11,9 +11,8 @@ from pathlib import Path
 from config import BT_DATABASE_PATH, BT_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
 from storage.backup import send_all_backup, send_backup
 from storage.bt_history import (
-    list_ble_devices,
-    list_ble_observations,
     list_bluetooth_devices,
+    list_bluetooth_observations,
 )
 from storage.history import list_ssids
 from system.status import show_bt_status, show_status
@@ -28,7 +27,7 @@ _ADDRESS_TYPE_LABELS = {value: label for label, value in _ADDRESS_TYPES.items()}
 _RADIOS = ("wlan", "bt")
 
 
-def _ble_address(value: str) -> str:
+def _bt_address(value: str) -> str:
     if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", value):
         raise argparse.ArgumentTypeError(
             "expected a Bluetooth address (AA:BB:CC:DD:EE:FF)"
@@ -81,16 +80,21 @@ def _parser() -> argparse.ArgumentParser:
             "time, newest first (UTC)."
         ),
     )
-    ble = log.add_parser("ble", help="show BLE observation history")
-    ble.description = "Show BLE devices or, with both filters, per-scan observations."
-    ble.add_argument("--address", type=_ble_address, metavar="AA:BB:CC:DD:EE:FF")
-    ble.add_argument(
+    bt = log.add_parser(
+        "bt",
+        help="show Classic and BLE observation history",
+        description="List Classic and BLE devices. Use --address for per-scan history.",
+    )
+    bt.add_argument("--address", type=_bt_address, metavar="AA:BB:CC:DD:EE:FF")
+    bt.add_argument(
         "--address-type",
         type=_ble_address_type,
         metavar="TYPE",
-        help="public, random, public-identity, random-identity, or 0-255",
+        help=(
+            "filter by BLE address type with --address "
+            "(public, random, public-identity, random-identity, or 0-255)"
+        ),
     )
-    log.add_parser("bluetooth", help="list Classic and BLE devices together")
     return parser
 
 
@@ -113,37 +117,28 @@ def _ssid_label(raw: bytes | None) -> str:
     return _printable(label)
 
 
-def _show_ble(address: str | None, address_type: int | None) -> int:
-    if address is not None and address_type is not None:
-        observations = list_ble_observations(BT_DATABASE_PATH, address, address_type)
-        if not observations:
-            print("No BLE observations found.")
-            return 0
-        print(f"{'RECEIVED AT (UTC)':<32}  {'SCAN':>7}  {'RSSI (dBm)':>10}  DATA (HEX)")
-        for observation in observations:
-            at = observation.received_at.isoformat(sep=" ", timespec="microseconds")
-            rssi = str(observation.rssi_dbm) if observation.rssi_dbm is not None else ""
-            print(
-                f"{at:<32}  {observation.scan_id:>7}  {rssi:>10}  "
-                f"{observation.advertising_data.hex()}"
-            )
-        return 0
-    devices = list_ble_devices(BT_DATABASE_PATH)
-    if not devices:
-        print("No BLE devices observed.")
+def _bt_labels(address_type: int | None) -> tuple[str, str]:
+    if address_type is None:
+        return "classic", "-"
+    return "ble", _ADDRESS_TYPE_LABELS.get(address_type, str(address_type))
+
+
+def _show_bt_observations(address: str, address_type: int | None) -> int:
+    observations = list_bluetooth_observations(BT_DATABASE_PATH, address, address_type)
+    if not observations:
+        print("No Bluetooth observations found.")
         return 0
     print(
-        f"{'RECEIVED AT (UTC)':<32}  {'SCANS':>7}  {'ADDRESS':<17}  {'TYPE':<15}  NAME"
+        f"{'RECEIVED AT (UTC)':<32}  {'SCAN':>7}  {'TRANSPORT':<9}  {'TYPE':<15}  "
+        f"{'RSSI (dBm)':>10}  DATA (HEX)"
     )
-    for device in devices:
-        at = device.received_at.isoformat(sep=" ", timespec="microseconds")
-        kind = device.address_type
-        label = (
-            _ADDRESS_TYPE_LABELS[kind] if kind in _ADDRESS_TYPE_LABELS else str(kind)
-        )
+    for observation in observations:
+        at = observation.received_at.isoformat(sep=" ", timespec="microseconds")
+        transport, label = _bt_labels(observation.address_type)
+        rssi = str(observation.rssi_dbm) if observation.rssi_dbm is not None else ""
         print(
-            f"{at:<32}  {device.scan_count:>7}  {device.address:<17}  {label:<15}  "
-            f"{_printable(device.name)}"
+            f"{at:<32}  {observation.scan_id:>7}  {transport:<9}  {label:<15}  "
+            f"{rssi:>10}  {observation.data.hex()}"
         )
     return 0
 
@@ -159,9 +154,7 @@ def _show_bluetooth() -> int:
     )
     for device in devices:
         at = device.received_at.isoformat(sep=" ", timespec="microseconds")
-        kind = device.address_type
-        transport = "classic" if kind is None else "ble"
-        label = "-" if kind is None else _ADDRESS_TYPE_LABELS.get(kind, str(kind))
+        transport, label = _bt_labels(device.address_type)
         print(
             f"{at:<32}  {device.scan_count:>7}  {device.address:<17}  "
             f"{transport:<9}  {label:<15}  {_printable(device.name)}"
@@ -174,10 +167,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if (
         arguments.command == "log"
-        and arguments.radio == "ble"
-        and (arguments.address is None) != (arguments.address_type is None)
+        and arguments.radio == "bt"
+        and arguments.address is None
+        and arguments.address_type is not None
     ):
-        parser.error("log ble requires --address and --address-type together")
+        parser.error("log bt --address-type requires --address")
     try:
         config = CONFIG
         if arguments.command == "backup":
@@ -191,10 +185,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return send_backup(BT_DATABASE_PATH)
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "log":
-            if arguments.radio == "bluetooth":
+            if arguments.radio == "bt":
+                if arguments.address is not None:
+                    return _show_bt_observations(
+                        arguments.address, arguments.address_type
+                    )
                 return _show_bluetooth()
-            if arguments.radio == "ble":
-                return _show_ble(arguments.address, arguments.address_type)
             rows = list_ssids(config.database_path, config.database_layout)
             if not rows:
                 print("No SSIDs observed.")

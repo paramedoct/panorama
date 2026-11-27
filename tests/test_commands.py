@@ -101,6 +101,16 @@ class CommandTests(unittest.TestCase):
             )
         self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
 
+    def test_log_rejects_separate_bluetooth_targets(self) -> None:
+        for target in ("ble", "bluetooth"):
+            with (
+                self.subTest(target=target),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                commands.main(["log", target])
+            self.assertEqual(raised.exception.code, 2)
+
     def test_status_selects_wlan(self) -> None:
         with patch("commands.show_status", return_value=0) as status:
             self.assertEqual(commands.main(["status", "wlan"]), 0)
