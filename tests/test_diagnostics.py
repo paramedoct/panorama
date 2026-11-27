@@ -15,19 +15,66 @@ from system import diagnostics
 class DiagnosticsTests(unittest.TestCase):
     def test_failed_checks_preserve_scan_conditions_and_report_order(self) -> None:
         cases = (
-            ("none", True, 0),
-            ("iw", False, 1),
-            ("device", False, 1),
-            ("systemctl", True, 1),
-            ("permissions", True, 1),
-            ("rfkill", True, 1),
-            ("storage", True, 1),
-            ("connected", True, 1),
+            ("none", True, 0, ["ok: 13 checks passed"]),
+            (
+                "iw",
+                False,
+                1,
+                [
+                    "failed: iw: not found",
+                    "failed: active_scan: required tools or device missing",
+                    "2 of 11 checks failed",
+                ],
+            ),
+            (
+                "device",
+                False,
+                1,
+                [
+                    "failed: device: wlan0",
+                    "failed: active_scan: required tools or device missing",
+                    "2 of 9 checks failed",
+                ],
+            ),
+            (
+                "systemctl",
+                True,
+                1,
+                ["failed: systemctl: not found", "1 of 13 checks failed"],
+            ),
+            (
+                "permissions",
+                True,
+                1,
+                [
+                    "failed: permissions: effective uid=1000; actual scan checks "
+                    "wireless capabilities",
+                    "1 of 13 checks failed",
+                ],
+            ),
+            (
+                "rfkill",
+                True,
+                1,
+                ["failed: rfkill: radio state", "1 of 13 checks failed"],
+            ),
+            (
+                "storage",
+                True,
+                1,
+                ["failed: storage_write: storage failure", "1 of 13 checks failed"],
+            ),
+            (
+                "connected",
+                True,
+                1,
+                ["failed: scan_only: Connected", "1 of 13 checks failed"],
+            ),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = AppConfig(database_path=root / "history.db")
-            for failure, scans, exit_code in cases:
+            for failure, scans, exit_code, expected in cases:
                 output = io.StringIO()
                 with (
                     self.subTest(failure=failure),
@@ -81,26 +128,7 @@ class DiagnosticsTests(unittest.TestCase):
                     )
                     self.assertEqual(scanner.return_value.scan.call_count, int(scans))
                     self.assertEqual(run.call_count, 2 if scans else 0)
-                labels = [
-                    line.partition(":")[0] for line in output.getvalue().splitlines()
-                ]
-                expected = [
-                    "python",
-                    "iw",
-                    "ip",
-                    "systemctl",
-                    "permissions",
-                    "device",
-                    "rfkill",
-                    "storage_space",
-                ]
-                if failure != "device":
-                    expected += ["database_permissions", "database_schema"]
-                expected += ["storage_write"]
-                if scans:
-                    expected += ["wireless_device", "scan_only"]
-                expected += ["active_scan"]
-                self.assertEqual(labels, expected)
+                self.assertEqual(output.getvalue().splitlines(), expected)
 
     def test_diagnose_actual_scan_and_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

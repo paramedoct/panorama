@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
-import sys
 import tempfile
 from pathlib import Path
 from threading import Event
@@ -32,14 +31,11 @@ def _rfkill_status(device: str) -> tuple[bool, str]:
 
 
 def diagnose(config: AppConfig) -> int:
-    failed = False
+    checks: list[tuple[str, bool, str]] = []
 
     def report(name: str, passed: bool, detail: str) -> None:
-        nonlocal failed
-        failed |= not passed
-        print(f"{name}: {'ok' if passed else 'failed'} ({detail})")
+        checks.append((name, passed, " ".join(detail.split())))
 
-    print(f"python: {sys.version.split()[0]}")
     tools_found = True
     for name in ("iw", "ip", "systemctl"):
         executable = shutil.which(name)
@@ -112,4 +108,11 @@ def diagnose(config: AppConfig) -> int:
             report("active_scan", False, str(error))
     else:
         report("active_scan", False, "required tools or device missing")
-    return int(failed)
+    failures = [(name, detail) for name, passed, detail in checks if not passed]
+    if failures:
+        for name, detail in failures:
+            print(f"failed: {name}: {detail}")
+        print(f"{len(failures)} of {len(checks)} checks failed")
+    else:
+        print(f"ok: {len(checks)} checks passed")
+    return int(bool(failures))
