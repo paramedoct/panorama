@@ -77,6 +77,7 @@ fi
             self.assertNotIn("systemctl start", history)
             self.assertNotIn("systemctl enable", history)
             self.assertNotIn("systemctl stop", history)
+            self.assertIn("pip install --quiet", history)
             self.assertIn("--no-build-isolation --no-deps --no-index", history)
             legacy = destination / "var/lib/survey-802.11/survey-802.11.db"
             legacy.parent.mkdir(parents=True)

@@ -42,7 +42,7 @@ all:
 	  "$(DESTDIR)/usr/local/bin"
 	python3 -m venv --system-site-packages "$(DESTDIR)/opt/survey-802.11/venv"
 	"$(DESTDIR)/opt/survey-802.11/venv/bin/pip" install \
-	  --disable-pip-version-check --no-build-isolation --no-deps --no-index \
+	  --quiet --disable-pip-version-check --no-build-isolation --no-deps --no-index \
 	  "$(ROOT_DIR)"
 	ln -sfn "$(DESTDIR)/opt/survey-802.11/venv/bin/survey-802.11" \
 	  "$(DESTDIR)/usr/local/bin/survey-802.11"
