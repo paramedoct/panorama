@@ -3,8 +3,10 @@ from __future__ import annotations
 import errno
 import socket
 import struct
+import tempfile
 import unittest
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
 
@@ -14,7 +16,9 @@ from collection.ble_scanner import (
     open_ble_scanner,
     parse_advertising_reports,
 )
-from model import BleLocalName, ScanError, ble_local_name
+from model import BleLocalName, BleScan, ScanError, ble_local_name
+from storage.ble_database import open_ble_database, save_ble_scan
+from storage.ble_history import list_ble_devices
 
 
 def _packet(event: int, data: bytes) -> bytes:
@@ -68,7 +72,7 @@ class BleScannerTests(unittest.TestCase):
             with self.subTest(malformed=malformed), self.assertRaises(ScanError):
                 parse_advertising_reports(malformed, received_at)
 
-    def test_prepare_and_scan_send_passive_commands_and_retain_latest(self) -> None:
+    def test_active_scan_retains_name_from_scan_response(self) -> None:
         self.sock.recv.side_effect = [
             _complete(0x0C03),
             _complete(0x0C01),
@@ -78,28 +82,46 @@ class BleScannerTests(unittest.TestCase):
             _packet(
                 0x3E,
                 b"\x02\x02"
-                + _report(0, 0, b"\x04\x09Tag", -70)
+                + _report(0, 0, b"\x02\x08\x00", -70)
                 + _report(0, 1, b"", -50),
             ),
-            _packet(0x3E, b"\x02\x01" + _report(2, 0, b"new", -65)),
+            _packet(0x3E, b"\x02\x01" + _report(4, 0, b"\x04\x08Tag", -66)),
+            _packet(0x3E, b"\x02\x01" + _report(0, 0, b"\x02\x01\x06", -65)),
             _complete(0x200C),
         ]
         with patch("collection.ble_scanner.time.monotonic", return_value=0.0):
             self.scanner.prepare(self.stop)
         with patch(
             "collection.ble_scanner.time.monotonic",
-            side_effect=[0, 0, 0, 1, 2, 15, 15, 15],
+            side_effect=[0, 0, 0, 1, 2, 3, 15, 15, 15],
         ):
             public, random = self.scanner.scan(15, self.stop)
-        self.assertEqual((public.advertising_data, public.rssi_dbm), (b"new", -65))
-        self.assertEqual(public.local_name, BleLocalName("Tag", complete=True))
+        self.assertEqual(
+            (public.advertising_data, public.rssi_dbm), (b"\x02\x01\x06", -65)
+        )
+        self.assertEqual(public.local_name, BleLocalName("Tag", complete=False))
         self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
         commands = [call.args[0] for call in self.sock.send.call_args_list]
-        self.assertEqual(commands[3], bytes.fromhex("010b200700500050000000"))
+        self.assertEqual(commands[3], bytes.fromhex("010b200701500050000000"))
         self.assertEqual(
             commands[4:], [b"\x01\x0c\x20\x02\x01\x00", b"\x01\x0c\x20\x02\x00\x00"]
         )
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "ble.sqlite3"
+            timestamp = public.received_at.isoformat()
+            with open_ble_database(database) as connection:
+                save_ble_scan(
+                    connection,
+                    BleScan(timestamp, timestamp, "success", None, (public, random)),
+                )
+            self.assertEqual(
+                {
+                    device.address_type: device.name
+                    for device in list_ble_devices(database)
+                },
+                {0: "Tag", 1: ""},
+            )
 
     def test_local_name_handles_utf8_padding_and_invalid_names(self) -> None:
         utf8_name = "\u2605 Tag".encode()

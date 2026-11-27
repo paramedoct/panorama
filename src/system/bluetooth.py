@@ -93,4 +93,4 @@ def prepare_ble_adapter(state_path: Path = _STATE_PATH) -> None:
     # Save before making changes so ExecStopPost also covers a failed startup.
     write_status(state_path, {"powered": powered})
     _adapter_property("Set", "ssv", "b", "false")
-    _LOG.info("prepared hci0 for passive BLE collection")
+    _LOG.info("prepared hci0 for BLE collection")

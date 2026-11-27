@@ -28,6 +28,7 @@ _SET_EVENT_MASK = 0x0C01
 _LE_SET_EVENT_MASK = 0x2001
 _LE_SET_SCAN_PARAMETERS = 0x200B
 _LE_SET_SCAN_ENABLE = 0x200C
+_LE_SCAN_ACTIVE = 0x01
 _COMMAND_TIMEOUT_S = 2.0
 _STOP_POLL_S = 0.2
 
@@ -151,9 +152,11 @@ class BleScanner:
         # Enable Hardware Error and LE Meta events, and the LE Advertising subevent.
         self._command(_SET_EVENT_MASK, struct.pack("<Q", (1 << 15) | (1 << 61)), stop)
         self._command(_LE_SET_EVENT_MASK, struct.pack("<Q", 1 << 1), stop)
-        # Passive, 50 ms interval and window, public address, accept all.
+        # Active, 50 ms interval and window, public address, accept all.
         self._command(
-            _LE_SET_SCAN_PARAMETERS, struct.pack("<BHHBB", 0, 80, 80, 0, 0), stop
+            _LE_SET_SCAN_PARAMETERS,
+            struct.pack("<BHHBB", _LE_SCAN_ACTIVE, 80, 80, 0, 0),
+            stop,
         )
 
     def scan(self, duration_s: float, stop: Event) -> tuple[BleReport, ...]:

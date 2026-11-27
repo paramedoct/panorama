@@ -1,5 +1,5 @@
 [Unit]
-Description=Passive Bluetooth Low Energy survey collector
+Description=Bluetooth Low Energy survey collector
 After=local-fs.target hciuart.service bluetooth.service
 
 [Service]
