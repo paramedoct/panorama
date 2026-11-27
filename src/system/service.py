@@ -4,7 +4,7 @@ import os
 import socket
 import subprocess
 
-SERVICE_NAME = "survey-802.11.service"
+SERVICE_NAME = "panorama-wlan.service"
 
 
 def notify_ready() -> None:

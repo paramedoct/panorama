@@ -46,7 +46,7 @@ def has_scans(path: Path, minimum: int) -> bool:
 
 def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
     environment = dict(os.environ)
-    installed_command = environment.get("SURVEY_TEST_COMMAND")
+    installed_command = environment.get("PANORAMA_TEST_COMMAND")
     if installed_command:
         environment.pop("PYTHONPATH", None)
         first_line = Path(installed_command).read_text().splitlines()[0]

@@ -5,10 +5,12 @@ from pathlib import Path
 
 from storage.database import Layout
 
-DATABASE_PATH = Path("/var/lib/survey-802.11/db.sqlite3")
-BLE_DATABASE_PATH = Path("/var/lib/survey-802.11/ble.sqlite3")
-STATUS_PATH = Path("/run/survey-802.11/status.json")
-BLE_STATUS_PATH = Path("/run/survey-802.11/ble-status.json")
+STATE_DIRECTORY = Path("/var/lib/panorama")
+RUNTIME_DIRECTORY = Path("/run/panorama")
+DATABASE_PATH = STATE_DIRECTORY / "db.sqlite3"
+BLE_DATABASE_PATH = STATE_DIRECTORY / "ble.sqlite3"
+STATUS_PATH = RUNTIME_DIRECTORY / "status.json"
+BLE_STATUS_PATH = RUNTIME_DIRECTORY / "ble-status.json"
 
 
 @dataclass(frozen=True)

@@ -8,10 +8,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from config import RUNTIME_DIRECTORY
 from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
-DEFAULT_STATE = Path("/run/survey-802.11/interface-state.json")
+DEFAULT_STATE = RUNTIME_DIRECTORY / "interface-state.json"
 
 
 def _nmcli(arguments: list[str]) -> subprocess.CompletedProcess[str]:

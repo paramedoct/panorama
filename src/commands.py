@@ -42,7 +42,7 @@ def _ble_address_type(value: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="survey-802.11")
+    parser = argparse.ArgumentParser(prog="panorama")
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name in ("status", "backup", "log"):
         subparsers.add_parser(name)

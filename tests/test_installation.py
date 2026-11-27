@@ -21,38 +21,38 @@ class InstallationTests(unittest.TestCase):
                 os.environ,
                 DESTDIR=str(destination),
                 PATH=f"{commands}:{os.environ['PATH']}",
-                SURVEY_TEST_LOG=str(log),
-                SURVEY_TEST_ACTIVE="0",
+                PANORAMA_TEST_LOG=str(log),
+                PANORAMA_TEST_ACTIVE="0",
             )
             executable(commands / "id", "#!/bin/bash\necho 0\n")
             executable(commands / "sudo", '#!/bin/bash\nexec "$@"\n')
             executable(
                 commands / "apt",
                 """#!/bin/bash
-echo "apt $*" >> "$SURVEY_TEST_LOG"
+echo "apt $*" >> "$PANORAMA_TEST_LOG"
 """,
             )
             executable(
                 commands / "systemctl",
                 """#!/bin/bash
-echo "systemctl $*" >> "$SURVEY_TEST_LOG"
+echo "systemctl $*" >> "$PANORAMA_TEST_LOG"
 if [ "$1" = is-active ]; then
-  [ "$SURVEY_TEST_ACTIVE" = 1 ]
+  [ "$PANORAMA_TEST_ACTIVE" = 1 ]
 fi
 """,
             )
             executable(
                 commands / "python3",
                 """#!/bin/bash
-echo "python3 $*" >> "$SURVEY_TEST_LOG"
+echo "python3 $*" >> "$PANORAMA_TEST_LOG"
 if [ "$1" = -m ] && [ "$2" = venv ]; then
   mkdir -p "$4/bin"
   cat > "$4/bin/pip" <<'SCRIPT'
 #!/bin/bash
-echo "pip $*" >> "$SURVEY_TEST_LOG"
+echo "pip $*" >> "$PANORAMA_TEST_LOG"
 SCRIPT
   chmod +x "$4/bin/pip"
-  touch "$4/bin/survey-802.11"
+  touch "$4/bin/panorama"
 fi
 """,
             )
@@ -60,15 +60,15 @@ fi
                 ["make"], env=environment, capture_output=True, text=True, check=True
             )
             self.assertEqual(result.stdout, "")
-            service = destination / "etc/systemd/system/survey-802.11.service"
-            command = destination / "usr/local/bin/survey-802.11"
+            service = destination / "etc/systemd/system/panorama-wlan.service"
+            command = destination / "usr/local/bin/panorama"
             self.assertTrue(service.exists())
-            indicator = service.with_name("survey-802.11-indicator.service")
+            indicator = service.with_name("indicator.service")
             self.assertTrue(indicator.exists())
-            ble = service.with_name("survey-ble.service")
+            ble = service.with_name("panorama-ble.service")
             self.assertTrue(ble.exists())
             self.assertTrue(command.is_symlink())
-            self.assertFalse((destination / "etc/survey-802.11").exists())
+            self.assertFalse((destination / "etc/panorama").exists())
             history = log.read_text()
             self.assertNotIn("apt ", history)
             self.assertNotIn("systemctl start", history)
@@ -76,24 +76,20 @@ fi
             self.assertNotIn("systemctl stop", history)
             self.assertIn("pip install --quiet", history)
             self.assertIn("--no-build-isolation --no-deps --no-index", history)
-            data = destination / "var/lib/survey-802.11/db.sqlite3"
+            data = destination / "var/lib/panorama/db.sqlite3"
             data.parent.mkdir(parents=True)
             data.write_bytes(b"retained database")
             ble_data = data.with_name("ble.sqlite3")
             ble_data.write_bytes(b"retained ble database")
-            environment["SURVEY_TEST_ACTIVE"] = "1"
+            environment["PANORAMA_TEST_ACTIVE"] = "1"
             subprocess.run(["make"], env=environment, capture_output=True, check=True)
             self.assertEqual(data.read_bytes(), b"retained database")
-            self.assertIn("systemctl stop survey-802.11.service", log.read_text())
-            self.assertIn("systemctl start survey-802.11.service", log.read_text())
-            self.assertIn(
-                "systemctl stop survey-802.11-indicator.service", log.read_text()
-            )
-            self.assertIn(
-                "systemctl start survey-802.11-indicator.service", log.read_text()
-            )
-            self.assertIn("systemctl stop survey-ble.service", log.read_text())
-            self.assertIn("systemctl start survey-ble.service", log.read_text())
+            self.assertIn("systemctl stop panorama-wlan.service", log.read_text())
+            self.assertIn("systemctl start panorama-wlan.service", log.read_text())
+            self.assertIn("systemctl stop indicator.service", log.read_text())
+            self.assertIn("systemctl start indicator.service", log.read_text())
+            self.assertIn("systemctl stop panorama-ble.service", log.read_text())
+            self.assertIn("systemctl start panorama-ble.service", log.read_text())
             subprocess.run(
                 ["make", "clean"], env=environment, capture_output=True, check=True
             )
@@ -101,42 +97,42 @@ fi
             self.assertFalse(indicator.exists())
             self.assertFalse(ble.exists())
             self.assertFalse(command.is_symlink())
-            self.assertFalse((destination / "opt/survey-802.11").exists())
+            self.assertFalse((destination / "opt/panorama").exists())
             self.assertEqual(data.read_bytes(), b"retained database")
             self.assertEqual(ble_data.read_bytes(), b"retained ble database")
             self.assertIn(
-                "systemctl disable --now survey-802.11.service", log.read_text()
+                "systemctl disable --now panorama-wlan.service", log.read_text()
             )
             self.assertIn(
-                "systemctl disable --now survey-802.11-indicator.service",
+                "systemctl disable --now indicator.service",
                 log.read_text(),
             )
-            self.assertIn("systemctl disable --now survey-ble.service", log.read_text())
+            self.assertIn(
+                "systemctl disable --now panorama-ble.service", log.read_text()
+            )
 
     def test_service_capabilities_and_write_boundaries(self) -> None:
-        service = Path("systemd/survey-802.11.service").read_text()
+        service = Path("systemd/panorama-wlan.service").read_text()
         for directive in (
             "CapabilityBoundingSet=CAP_NET_ADMIN",
             "RestrictAddressFamilies=AF_NETLINK AF_UNIX",
             "ProtectSystem=strict",
             "User=root",
-            "ReadWritePaths=/var/lib/survey-802.11 /run/survey-802.11",
+            "ReadWritePaths=/var/lib/panorama /run/panorama",
             "Restart=on-failure",
             "After=local-fs.target NetworkManager.service",
-            "ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime "
-            "prepare-interface",
-            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect",
-            "ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime "
-            "restore-interface",
+            "ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-interface",
+            "ExecStart=/opt/panorama/venv/bin/python -m runtime collect",
+            "ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-interface",
             "RuntimeDirectoryPreserve=yes",
         ):
             self.assertIn(directive, service)
-        self.assertIn("Wants=survey-802.11-indicator.service", service)
-        self.assertIn("Also=survey-802.11-indicator.service", service)
-        indicator = Path("systemd/survey-802.11-indicator.service").read_text()
+        self.assertIn("Wants=indicator.service", service)
+        self.assertIn("Also=indicator.service", service)
+        indicator = Path("systemd/indicator.service").read_text()
         for directive in (
             "RestartSec=1",
-            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime indicate-status",
+            "ExecStart=/opt/panorama/venv/bin/python -m runtime indicate-status",
             "CapabilityBoundingSet=",
             "ReadOnlyPaths=/sys",
             "ReadWritePaths=-/sys/class/leds/ACT -/sys/class/leds/led0",
@@ -145,24 +141,22 @@ fi
             self.assertIn(directive, indicator)
         self.assertNotIn("PartOf=", indicator)
         self.assertNotIn("BindsTo=", indicator)
-        ble = Path("systemd/survey-ble.service").read_text()
+        ble = Path("systemd/panorama-ble.service").read_text()
         for directive in (
             "Type=notify",
             "NotifyAccess=main",
             "CapabilityBoundingSet=CAP_NET_ADMIN",
             "RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX",
             "ProtectSystem=strict",
-            "ExecStartPre=/opt/survey-802.11/venv/bin/python -m runtime "
-            "prepare-ble-adapter",
-            "ExecStart=/opt/survey-802.11/venv/bin/python -m runtime collect-ble",
-            "ExecStopPost=/opt/survey-802.11/venv/bin/python -m runtime "
-            "restore-ble-adapter",
+            "ExecStartPre=/opt/panorama/venv/bin/python -m runtime prepare-ble-adapter",
+            "ExecStart=/opt/panorama/venv/bin/python -m runtime collect-ble",
+            "ExecStopPost=/opt/panorama/venv/bin/python -m runtime restore-ble-adapter",
             "RuntimeDirectoryPreserve=yes",
             "WantedBy=multi-user.target",
         ):
             self.assertIn(directive, ble)
-        self.assertNotIn("survey-ble", service)
-        self.assertNotIn("survey-ble", indicator)
+        self.assertNotIn("panorama-ble", service)
+        self.assertNotIn("panorama-ble", indicator)
         self.assertNotIn("PartOf=", ble)
         self.assertNotIn("BindsTo=", ble)
 
@@ -174,7 +168,7 @@ fi
                 text=True,
                 check=True,
             )
-            self.assertIn("survey-802.11", result.stdout)
+            self.assertIn("panorama", result.stdout)
         result = subprocess.run(
             ["make", "invalid"], capture_output=True, text=True, check=False
         )

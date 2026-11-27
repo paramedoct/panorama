@@ -15,9 +15,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(CONFIG.device, "wlan0")
         self.assertEqual(CONFIG.interval_s, 60)
         self.assertEqual(CONFIG.timeout_s, 20)
-        self.assertEqual(
-            CONFIG.database_path, Path("/var/lib/survey-802.11/db.sqlite3")
-        )
+        self.assertEqual(CONFIG.database_path, Path("/var/lib/panorama/db.sqlite3"))
         self.assertEqual(CONFIG.database_layout, "single")
 
     def test_removed_actions_are_not_cli_commands(self) -> None:
@@ -52,7 +50,7 @@ class CommandTests(unittest.TestCase):
         self,
     ) -> None:
         config = AppConfig(
-            database_path=Path("/var/lib/survey-802.11/monthly"),
+            database_path=Path("/var/lib/panorama/monthly"),
             database_layout="monthly",
         )
         with (

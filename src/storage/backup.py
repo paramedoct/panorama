@@ -40,7 +40,7 @@ def _snapshot_sqlite(source: Path, destination: Path) -> None:
 
 def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
     sender = _find_sender()
-    with tempfile.TemporaryDirectory(prefix="survey-backup-") as directory:
+    with tempfile.TemporaryDirectory(prefix="panorama-backup-") as directory:
         snapshot = Path(directory) / database_path.name
         if layout == "monthly":
             snapshot_monthly(database_path, snapshot)
@@ -72,9 +72,9 @@ def send_all_backup(
 
     sender = _find_sender()
     distinct_names = len({path.name for _, path, _ in sources}) == len(sources)
-    with tempfile.TemporaryDirectory(prefix="survey-backup-") as directory:
+    with tempfile.TemporaryDirectory(prefix="panorama-backup-") as directory:
         root = Path(directory)
-        archive = root / "survey-802.11-backup.tar"
+        archive = root / "panorama-backup.tar"
         with tarfile.open(archive, "w:") as package:
             for kind, path, source_layout in sources:
                 snapshot = root / kind

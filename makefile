@@ -18,44 +18,44 @@ all:
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
 	was_active=false
-	if systemctl is-active --quiet survey-802.11.service; then
+	if systemctl is-active --quiet panorama-wlan.service; then
 	  was_active=true
-	  systemctl stop survey-802.11.service
+	  systemctl stop panorama-wlan.service
 	fi
 	indicator_was_active=false
-	if systemctl is-active --quiet survey-802.11-indicator.service; then
+	if systemctl is-active --quiet indicator.service; then
 	  indicator_was_active=true
-	  systemctl stop survey-802.11-indicator.service
+	  systemctl stop indicator.service
 	fi
 	ble_was_active=false
-	if systemctl is-active --quiet survey-ble.service; then
+	if systemctl is-active --quiet panorama-ble.service; then
 	  ble_was_active=true
-	  systemctl stop survey-ble.service
+	  systemctl stop panorama-ble.service
 	fi
-	install -d -m 0755 "$(DESTDIR)/opt/survey-802.11" \
+	install -d -m 0755 "$(DESTDIR)/opt/panorama" \
 	  "$(DESTDIR)/etc/systemd/system" \
 	  "$(DESTDIR)/usr/local/bin"
-	python3 -m venv --system-site-packages "$(DESTDIR)/opt/survey-802.11/venv"
-	"$(DESTDIR)/opt/survey-802.11/venv/bin/pip" install \
+	python3 -m venv --system-site-packages "$(DESTDIR)/opt/panorama/venv"
+	"$(DESTDIR)/opt/panorama/venv/bin/pip" install \
 	  --quiet --disable-pip-version-check --no-build-isolation --no-deps --no-index \
 	  "$(ROOT_DIR)"
-	ln -sfn "$(DESTDIR)/opt/survey-802.11/venv/bin/survey-802.11" \
-	  "$(DESTDIR)/usr/local/bin/survey-802.11"
-	install -m 0644 "$(ROOT_DIR)/systemd/survey-802.11.service" \
-	  "$(DESTDIR)/etc/systemd/system/survey-802.11.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/survey-802.11-indicator.service" \
-	  "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/survey-ble.service" \
-	  "$(DESTDIR)/etc/systemd/system/survey-ble.service"
+	ln -sfn "$(DESTDIR)/opt/panorama/venv/bin/panorama" \
+	  "$(DESTDIR)/usr/local/bin/panorama"
+	install -m 0644 "$(ROOT_DIR)/systemd/panorama-wlan.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-wlan.service"
+	install -m 0644 "$(ROOT_DIR)/systemd/indicator.service" \
+	  "$(DESTDIR)/etc/systemd/system/indicator.service"
+	install -m 0644 "$(ROOT_DIR)/systemd/panorama-ble.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-ble.service"
 	systemctl daemon-reload
 	if [ "$$indicator_was_active" = true ]; then
-	  systemctl start survey-802.11-indicator.service
+	  systemctl start indicator.service
 	fi
 	if [ "$$was_active" = true ]; then
-	  systemctl start survey-802.11.service
+	  systemctl start panorama-wlan.service
 	fi
 	if [ "$$ble_was_active" = true ]; then
-	  systemctl start survey-ble.service
+	  systemctl start panorama-ble.service
 	fi
 
 clean:
@@ -66,19 +66,19 @@ clean:
 	  ''|/*) ;;
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
-	if [ -e "$(DESTDIR)/etc/systemd/system/survey-802.11.service" ]; then
-	  systemctl disable --now survey-802.11.service
+	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" ]; then
+	  systemctl disable --now panorama-wlan.service
 	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service" ]; then
-	  systemctl disable --now survey-802.11-indicator.service
+	if [ -e "$(DESTDIR)/etc/systemd/system/indicator.service" ]; then
+	  systemctl disable --now indicator.service
 	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/survey-ble.service" ]; then
-	  systemctl disable --now survey-ble.service
+	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-ble.service" ]; then
+	  systemctl disable --now panorama-ble.service
 	fi
-	rm -f "$(DESTDIR)/etc/systemd/system/survey-802.11.service" \
-	  "$(DESTDIR)/etc/systemd/system/survey-802.11-indicator.service" \
-	  "$(DESTDIR)/etc/systemd/system/survey-ble.service" \
-	  "$(DESTDIR)/usr/local/bin/survey-802.11"
-	rm -rf "$(DESTDIR)/opt/survey-802.11"
+	rm -f "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" \
+	  "$(DESTDIR)/etc/systemd/system/indicator.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-ble.service" \
+	  "$(DESTDIR)/usr/local/bin/panorama"
+	rm -rf "$(DESTDIR)/opt/panorama"
 	systemctl daemon-reload
-	echo "removed application; /var/lib/survey-802.11 was preserved"
+	echo "removed application; /var/lib/panorama was preserved"

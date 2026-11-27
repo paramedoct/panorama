@@ -6,10 +6,11 @@ import subprocess
 import time
 from pathlib import Path
 
+from config import RUNTIME_DIRECTORY
 from system.status import write_status
 
 _LOG = logging.getLogger(__name__)
-_STATE_PATH = Path("/run/survey-802.11/ble-adapter-state.json")
+_STATE_PATH = RUNTIME_DIRECTORY / "ble-adapter-state.json"
 _ADAPTER_PROPERTIES = (
     "org.bluez",
     "/org/bluez/hci0",
