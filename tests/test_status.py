@@ -38,7 +38,7 @@ class ReportingTests(unittest.TestCase):
             expected = {
                 "service": "inactive",
                 "last_scan": None,
-                "history": None,
+                "log": None,
                 "storage": {"used_bytes": 0, "free_bytes": 123},
             }
             for as_json in (True, False):
@@ -68,7 +68,7 @@ class ReportingTests(unittest.TestCase):
                         output.getvalue(),
                         "service: inactive\n"
                         "last scan: unavailable\n"
-                        "history: unavailable\n"
+                        "log: unavailable\n"
                         "storage: 0 B used, 123 B free\n",
                     )
             self.assertFalse(database.exists())
@@ -111,7 +111,7 @@ class ReportingTests(unittest.TestCase):
                     )
                 payload = json.loads(output.getvalue())
                 self.assertEqual(payload["service"], "active")
-                self.assertEqual(payload["history"], {"successful": 1, "failed": 1})
+                self.assertEqual(payload["log"], {"successful": 1, "failed": 1})
                 self.assertEqual(payload["last_scan"]["status"], "timeout")
                 self.assertEqual(payload["last_scan"]["observations"], 1)
                 self.assertGreater(payload["storage"]["used_bytes"], 0)
@@ -141,7 +141,7 @@ class ReportingTests(unittest.TestCase):
                     self.assertEqual(show_status(config, status, True), 0)
                 payload = json.loads(output.getvalue())
                 self.assertIsNone(payload["last_scan"])
-                self.assertIsNone(payload["history"])
+                self.assertIsNone(payload["log"])
             self.assertFalse(config.database_path.exists())
 
     def test_summary_supports_paths_with_uri_characters(self) -> None:

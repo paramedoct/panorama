@@ -16,9 +16,9 @@ from system.status import show_status
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="survey-802.11")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "backup", "history"):
+    for name in ("status", "backup", "log"):
         subparsers.add_parser(name)
-    subparsers.choices["history"].description = (
+    subparsers.choices["log"].description = (
         "List observed SSIDs with detection counts by scan and latest observation "
         "time, newest first (UTC)."
     )
@@ -50,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = CONFIG
         if arguments.command == "backup":
             return send_backup(config.database_path, layout=config.database_layout)
-        if arguments.command == "history":
+        if arguments.command == "log":
             rows = list_ssids(config.database_path, config.database_layout)
             if not rows:
                 print("No SSIDs observed.")

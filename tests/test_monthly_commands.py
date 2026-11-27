@@ -47,7 +47,7 @@ class MonthlyCommandTests(unittest.TestCase):
                 patch("commands.CONFIG", config),
                 redirect_stdout(output),
             ):
-                result = main(["history"])
+                result = main(["log"])
             self.assertEqual(result, 0)
             self.assertIn("UPDATED AT (UTC)", output.getvalue())
             self.assertIn("COUNT", output.getvalue())

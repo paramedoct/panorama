@@ -34,6 +34,7 @@ class CommandTests(unittest.TestCase):
             "restore-interface",
             "indicate-status",
             "diagnose",
+            "history",
         ):
             self.assertNotIn(action, help_text)
         self.assertNotIn("--config", help_text)

@@ -261,7 +261,7 @@ class HistoryTests(unittest.TestCase):
                 patch("commands.CONFIG", AppConfig(database_path=path)),
                 redirect_stdout(output),
             ):
-                self.assertEqual(main(["history"]), 0)
+                self.assertEqual(main(["log"]), 0)
             lines = output.getvalue().splitlines()
             self.assertEqual(len(lines), 6)
             self.assertIn("UPDATED AT (UTC)", lines[0])
@@ -292,7 +292,7 @@ class HistoryTests(unittest.TestCase):
                 patch("commands.CONFIG", AppConfig(database_path=path)),
                 redirect_stdout(output),
             ):
-                self.assertEqual(main(["history"]), 0)
+                self.assertEqual(main(["log"]), 0)
             self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
         for option in ("--limit", "--bssid", "--scan-id", "--before-id"):
             with (
@@ -300,7 +300,7 @@ class HistoryTests(unittest.TestCase):
                 redirect_stderr(io.StringIO()),
                 self.assertRaises(SystemExit) as stopped,
             ):
-                main(["history", option, "1"])
+                main(["log", option, "1"])
             self.assertEqual(stopped.exception.code, 2)
 
     def test_equivalent_timezones_merge(self) -> None:

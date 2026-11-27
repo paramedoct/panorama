@@ -107,13 +107,11 @@ def _print_status(payload: dict[str, object]) -> None:
         print(f"last scan: {last_scan['status']} at {last_scan['at']}{suffix}")
     else:
         print("last scan: unavailable")
-    history = payload["history"]
-    if isinstance(history, dict):
-        print(
-            f"history: {history['successful']} successful, {history['failed']} failed"
-        )
+    log = payload["log"]
+    if isinstance(log, dict):
+        print(f"log: {log['successful']} successful, {log['failed']} failed")
     else:
-        print("history: unavailable")
+        print("log: unavailable")
     storage = payload["storage"]
     assert isinstance(storage, dict)
     storage_values = cast(dict[str, int], storage)
@@ -130,7 +128,7 @@ def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
     summary: dict[str, object] = {
         "service": service_state,
         "last_scan": _last_scan(history, runtime),
-        "history": {
+        "log": {
             "successful": history.get("successful_scans"),
             "failed": history.get("failed_scans"),
         }
