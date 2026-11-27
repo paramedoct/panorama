@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from collection.collector import Collector
 from commands import main
-from config import AppConfig, ConfigError, load_config
+from config import AppConfig
 from model import Observation
 from storage.backup import send_backup
 from storage.database import MonthlyStorage
@@ -32,14 +32,10 @@ class StoppingScanner:
 
 
 class MonthlyCommandTests(unittest.TestCase):
-    def test_configuration_and_history_command(self) -> None:
+    def test_source_configuration_and_history_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "monthly"
-            config = Path(directory) / "config.toml"
-            config.write_text(
-                f'version = 1\n[database]\nlayout = "monthly"\npath = "{root}"\n'
-            )
-            self.assertEqual(load_config(config).database_layout, "monthly")
+            config = AppConfig(database_path=root, database_layout="monthly")
             with MonthlyStorage(root) as store:
                 store.save(
                     sample_scan(
@@ -47,8 +43,11 @@ class MonthlyCommandTests(unittest.TestCase):
                     )
                 )
             output = io.StringIO()
-            with redirect_stdout(output):
-                result = main(["history", "--config", str(config)])
+            with (
+                patch("commands.CONFIG", config),
+                redirect_stdout(output),
+            ):
+                result = main(["history"])
             self.assertEqual(result, 0)
             self.assertIn("UPDATED AT (UTC)", output.getvalue())
             self.assertIn("COUNT", output.getvalue())
@@ -56,11 +55,6 @@ class MonthlyCommandTests(unittest.TestCase):
             self.assertEqual(
                 output.getvalue().splitlines()[1].split()[2:], ["1", "<hex:ff>"]
             )
-            config.write_text(
-                f'version = 1\n[database]\nlayout = "invalid"\npath = "{root}"\n'
-            )
-            with self.assertRaises(ConfigError):
-                load_config(config)
 
     def test_collection_and_status_summarize_monthly_storage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

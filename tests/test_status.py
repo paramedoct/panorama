@@ -89,7 +89,7 @@ class ReportingTests(unittest.TestCase):
                 )
                 output = io.StringIO()
                 with (
-                    patch("commands.load_config", return_value=config),
+                    patch.object(commands, "CONFIG", config),
                     patch(
                         "system.service.service_status",
                         return_value={"ActiveState": "active"},

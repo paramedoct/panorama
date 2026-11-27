@@ -7,45 +7,10 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
-from config import AppConfig, ConfigError, load_config
 from model import Observation
 from storage.database import Storage
 from storage.history import summarize
 from tests.helpers import sample_scan
-
-
-class ConfigTests(unittest.TestCase):
-    def test_example_and_defaults(self) -> None:
-        self.assertEqual(
-            load_config(Path("config/survey-802.11.example.toml")), AppConfig()
-        )
-
-    def test_reject_invalid_configuration(self) -> None:
-        cases = (
-            "version = true",
-            "version = 2",
-            "version = 1\nunknown = 1",
-            'version = 1\n[collector]\ndevice = "bad/name"',
-            'version = 1\n[collector]\ndevice = ""',
-            "version = 1\n[collector]\ninterval_s = 20",
-            "version = 1\n[collector]\ntimeout_s = false",
-            "version = 1\n[collector]\ntimeout_s = 0",
-            "version = 1\n[collector]\ninterval_s = 60.5",
-            'version = 1\n[database]\npath = "relative.db"',
-            'version = 1\n[database]\npath = "/"',
-            "version = 1\n[database]\nunknown = 1",
-            "invalid toml",
-            "version = 1\ncollector = []",
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.toml"
-            for content in cases:
-                with self.subTest(content=content):
-                    path.write_text(content)
-                    with self.assertRaises(ConfigError):
-                        load_config(path)
-            with self.assertRaises(ConfigError):
-                load_config(path.with_name("missing"))
 
 
 class StorageTests(unittest.TestCase):

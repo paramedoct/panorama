@@ -11,7 +11,7 @@ from threading import Event
 
 from collection.collector import Collector, shutdown_signals
 from collection.scanner import IwScanner
-from config import DEFAULT_CONFIG, DEFAULT_STATUS, ConfigError, load_config
+from config import CONFIG, STATUS_PATH
 from storage.backup import send_backup
 from storage.history import list_ssids
 from system.diagnostics import diagnose
@@ -31,18 +31,17 @@ def _parser() -> argparse.ArgumentParser:
         "backup",
         "history",
     ):
-        command = subparsers.add_parser(name)
-        command.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+        subparsers.add_parser(name)
     subparsers.choices["history"].description = (
         "List observed SSIDs with detection counts by scan and latest observation "
         "time, newest first (UTC)."
     )
     subparsers.add_parser("restore-interface")
     indicator = subparsers.add_parser("indicate-status")
-    indicator.add_argument("--status-path", type=Path, default=DEFAULT_STATUS)
+    indicator.add_argument("--status-path", type=Path, default=STATUS_PATH)
     for name in ("collect", "status"):
         subparsers.choices[name].add_argument(
-            "--status-path", type=Path, default=DEFAULT_STATUS
+            "--status-path", type=Path, default=STATUS_PATH
         )
     subparsers.choices["status"].add_argument("--json", action="store_true")
     return parser
@@ -77,7 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             with shutdown_signals(stop):
                 indicate(arguments.status_path, stop)
             return 0
-        config = load_config(arguments.config)
+        config = CONFIG
         if arguments.command == "backup":
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "history":
@@ -111,7 +110,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             ).run()
         return 0
     except (
-        ConfigError,
         OSError,
         RuntimeError,
         sqlite3.Error,

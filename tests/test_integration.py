@@ -44,14 +44,23 @@ def has_scans(path: Path, minimum: int) -> bool:
     return count_scans(path) >= minimum
 
 
-def command_environment() -> tuple[list[str], dict[str, str]]:
+def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
     environment = dict(os.environ)
     installed_command = environment.get("SURVEY_TEST_COMMAND")
     if installed_command:
         environment.pop("PYTHONPATH", None)
-        return [installed_command], environment
-    environment["PYTHONPATH"] = str(Path("src").resolve())
-    return [sys.executable, "-m", "commands"], environment
+        first_line = Path(installed_command).read_text().splitlines()[0]
+        interpreter = first_line.removeprefix("#!")
+    else:
+        environment["PYTHONPATH"] = str(Path("src").resolve())
+        interpreter = sys.executable
+    runner = (
+        "import sys; from pathlib import Path; import commands; "
+        "from config import AppConfig; "
+        "commands.CONFIG = AppConfig(database_path=Path(sys.argv.pop(1))); "
+        "raise SystemExit(commands.main())"
+    )
+    return [interpreter, "-c", runner, str(database)], environment
 
 
 class PipelineTests(unittest.TestCase):
@@ -75,18 +84,14 @@ OUTPUT
 """,
             )
             database = root / "history.db"
-            config = root / "config.toml"
             status = root / "status.json"
-            config.write_text(f'version = 1\n[database]\npath = "{database}"\n')
-            command, environment = command_environment()
+            command, environment = command_environment(database)
             environment["PATH"] = f"{tools}:{environment['PATH']}"
             for expected in (1, 2):
                 process = subprocess.Popen(
                     [
                         *command,
                         "collect",
-                        "--config",
-                        str(config),
                         "--status-path",
                         str(status),
                     ],
@@ -123,8 +128,6 @@ OUTPUT
                 [
                     *command,
                     "status",
-                    "--config",
-                    str(config),
                     "--status-path",
                     str(status),
                     "--json",
@@ -157,17 +160,13 @@ time.sleep(30)
 """,
             )
             database = root / "history.db"
-            config = root / "config.toml"
             status = root / "status.json"
-            config.write_text(f'version = 1\n[database]\npath = "{database}"\n')
-            command, environment = command_environment()
+            command, environment = command_environment(database)
             environment["PATH"] = f"{tools}:{environment['PATH']}"
             process = subprocess.Popen(
                 [
                     *command,
                     "collect",
-                    "--config",
-                    str(config),
                     "--status-path",
                     str(status),
                 ],

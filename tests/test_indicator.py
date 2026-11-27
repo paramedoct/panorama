@@ -154,8 +154,6 @@ class IndicatorTests(unittest.TestCase):
     def test_unsupported_led_does_not_require_configuration(self) -> None:
         with (
             patch("system.indicator.Led.discover", return_value=None),
-            patch("commands.load_config") as load,
             self.assertLogs("system.indicator", level="WARNING"),
         ):
             self.assertEqual(main(["indicate-status"]), 0)
-            load.assert_not_called()

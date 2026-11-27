@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from commands import main
+from config import AppConfig
 from model import Observation, ScanStatus
 from storage.database import (
     Layout,
@@ -252,14 +253,15 @@ class HistoryTests(unittest.TestCase):
     def test_terminal_output_is_readable_and_escapes_controls(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "history.db"
-            config = Path(directory) / "config.toml"
-            config.write_text(f'version = 1\n[database]\npath = "{path}"\n')
             with Storage(path) as store:
                 for raw in (b"Cafe",) * 12 + (b"line\n\x1b[31m", b"\xff", b"", None):
                     store.save(sample_scan(Observation("aa:bb:cc:dd:ee:ff", 2412, raw)))
             output = io.StringIO()
-            with redirect_stdout(output):
-                self.assertEqual(main(["history", "--config", str(config)]), 0)
+            with (
+                patch("commands.CONFIG", AppConfig(database_path=path)),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(main(["history"]), 0)
             lines = output.getvalue().splitlines()
             self.assertEqual(len(lines), 6)
             self.assertIn("UPDATED AT (UTC)", lines[0])
@@ -283,13 +285,14 @@ class HistoryTests(unittest.TestCase):
     def test_empty_terminal_output_and_old_options_are_removed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "history.db"
-            config = Path(directory) / "config.toml"
-            config.write_text(f'version = 1\n[database]\npath = "{path}"\n')
             with Storage(path):
                 pass
             output = io.StringIO()
-            with redirect_stdout(output):
-                self.assertEqual(main(["history", "--config", str(config)]), 0)
+            with (
+                patch("commands.CONFIG", AppConfig(database_path=path)),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(main(["history"]), 0)
             self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
         for option in ("--limit", "--bssid", "--scan-id", "--before-id"):
             with (
