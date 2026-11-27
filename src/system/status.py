@@ -88,6 +88,16 @@ def _last_scan(
     return result
 
 
+def _format_bytes(value: int) -> str:
+    amount = float(value)
+    units = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
+    for unit in units:
+        if amount < 1024 or unit == units[-1]:
+            return f"{value} B" if unit == "B" else f"{amount:.1f} {unit}"
+        amount /= 1024
+    raise AssertionError("unreachable")
+
+
 def _print_status(payload: dict[str, object]) -> None:
     print(f"service: {payload['service']}")
     last_scan = payload["last_scan"]
@@ -106,9 +116,10 @@ def _print_status(payload: dict[str, object]) -> None:
         print("history: unavailable")
     storage = payload["storage"]
     assert isinstance(storage, dict)
+    storage_values = cast(dict[str, int], storage)
     print(
-        f"storage: {storage['used_bytes']} bytes used, "
-        f"{storage['free_bytes']} bytes free"
+        f"storage: {_format_bytes(storage_values['used_bytes'])} used, "
+        f"{_format_bytes(storage_values['free_bytes'])} free"
     )
 
 

@@ -16,11 +16,18 @@ from config import AppConfig
 from model import Observation
 from storage.database import Storage
 from storage.history import summarize
-from system.status import show_status, write_status
+from system.status import _format_bytes, show_status, write_status
 from tests.helpers import sample_scan
 
 
 class ReportingTests(unittest.TestCase):
+    def test_storage_sizes_use_iec_units(self) -> None:
+        self.assertEqual(_format_bytes(0), "0 B")
+        self.assertEqual(_format_bytes(1023), "1023 B")
+        self.assertEqual(_format_bytes(1024), "1.0 KiB")
+        self.assertEqual(_format_bytes(1536), "1.5 KiB")
+        self.assertEqual(_format_bytes(5 * 1024**3), "5.0 GiB")
+
     def test_status_output_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -62,7 +69,7 @@ class ReportingTests(unittest.TestCase):
                         "service: inactive\n"
                         "last scan: unavailable\n"
                         "history: unavailable\n"
-                        "storage: 0 bytes used, 123 bytes free\n",
+                        "storage: 0 B used, 123 B free\n",
                     )
             self.assertFalse(database.exists())
 
