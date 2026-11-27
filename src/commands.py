@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from config import BLE_DATABASE_PATH, CONFIG, STATUS_PATH
-from storage.backup import send_backup
+from storage.backup import send_all_backup, send_backup
 from storage.ble_history import list_ble_devices, list_ble_observations
 from storage.history import list_ssids
 from system.status import show_status
@@ -46,6 +46,11 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name in ("status", "backup", "log"):
         subparsers.add_parser(name)
+    subparsers.choices["backup"].add_argument(
+        "--all",
+        action="store_true",
+        help="send existing Wi-Fi and BLE stores in one archive",
+    )
     subparsers.choices["log"].description = (
         "List observed SSIDs with detection counts by scan and latest observation "
         "time, newest first (UTC)."
@@ -130,6 +135,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = CONFIG
         if arguments.command == "backup":
+            if arguments.all:
+                return send_all_backup(
+                    config.database_path,
+                    BLE_DATABASE_PATH,
+                    layout=config.database_layout,
+                )
             return send_backup(config.database_path, layout=config.database_layout)
         if arguments.command == "log":
             if arguments.log_kind == "ble":

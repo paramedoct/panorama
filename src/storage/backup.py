@@ -21,10 +21,25 @@ from storage.database import (
 )
 
 
-def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
+def _find_sender() -> str:
     sender = shutil.which("sz")
     if sender is None:
         raise RuntimeError("sz is required; run ./3rdparty/setup-debian.sh")
+    return sender
+
+
+def _snapshot_sqlite(source: Path, destination: Path) -> None:
+    # Read-only mode refuses a missing source and includes committed WAL data.
+    with (
+        closing(connect_readonly(source)) as reader,
+        closing(sqlite3.connect(destination)) as snapshot,
+    ):
+        reader.backup(snapshot, pages=256)
+        snapshot.execute("PRAGMA journal_mode = DELETE")
+
+
+def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
+    sender = _find_sender()
     with tempfile.TemporaryDirectory(prefix="survey-backup-") as directory:
         snapshot = Path(directory) / database_path.name
         if layout == "monthly":
@@ -34,15 +49,42 @@ def send_backup(database_path: Path, *, layout: Layout = "single") -> int:
                 package.add(snapshot, arcname=database_path.name)
             snapshot = archive
         else:
-            # Read-only mode refuses a missing source and includes committed WAL data.
-            with (
-                closing(connect_readonly(database_path)) as source,
-                closing(sqlite3.connect(snapshot)) as destination,
-            ):
-                source.backup(destination, pages=256)
-                destination.execute("PRAGMA journal_mode = DELETE")
+            _snapshot_sqlite(database_path, snapshot)
         # Inherit the terminal for the ZMODEM protocol and receiver interaction.
         return subprocess.run([sender, str(snapshot)], check=False).returncode
+
+
+def send_all_backup(
+    wifi_path: Path, ble_path: Path, *, layout: Layout = "single"
+) -> int:
+    sources: list[tuple[str, Path, Layout]] = []
+    for kind, path, source_layout in (
+        ("wifi", wifi_path, layout),
+        ("ble", ble_path, "single"),
+    ):
+        try:
+            path.stat()
+        except FileNotFoundError:
+            continue
+        sources.append((kind, path, source_layout))
+    if not sources:
+        raise FileNotFoundError("no Wi-Fi or BLE database found")
+
+    sender = _find_sender()
+    distinct_names = len({path.name for _, path, _ in sources}) == len(sources)
+    with tempfile.TemporaryDirectory(prefix="survey-backup-") as directory:
+        root = Path(directory)
+        archive = root / "survey-802.11-backup.tar"
+        with tarfile.open(archive, "w:") as package:
+            for kind, path, source_layout in sources:
+                snapshot = root / kind
+                if source_layout == "monthly":
+                    snapshot_monthly(path, snapshot)
+                else:
+                    _snapshot_sqlite(path, snapshot)
+                name = path.name if distinct_names else f"{kind}/{path.name}"
+                package.add(snapshot, arcname=name)
+        return subprocess.run([sender, str(archive)], check=False).returncode
 
 
 def snapshot_monthly(source: Path, destination: Path) -> None:

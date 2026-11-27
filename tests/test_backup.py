@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import sqlite3
 import subprocess
+import tarfile
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import patch
 
-from storage.backup import send_backup
+from storage.backup import send_all_backup, send_backup
 
 
 class BackupTests(unittest.TestCase):
@@ -95,3 +96,82 @@ class BackupTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "sz is required"),
         ):
             send_backup(Path("/missing.db"))
+
+    def test_all_backup_sends_one_archive_of_existing_live_snapshots(self) -> None:
+        for present in (
+            ("db.sqlite3", "ble.sqlite3"),
+            ("db.sqlite3",),
+            ("ble.sqlite3",),
+        ):
+            with (
+                self.subTest(present=present),
+                tempfile.TemporaryDirectory() as directory,
+                ExitStack() as resources,
+            ):
+                root = Path(directory)
+                for index, name in enumerate(present):
+                    writer = resources.enter_context(
+                        closing(sqlite3.connect(root / name))
+                    )
+                    writer.execute("PRAGMA journal_mode = WAL")
+                    writer.execute("PRAGMA wal_autocheckpoint = 0")
+                    writer.execute("CREATE TABLE history (id INTEGER)")
+                    writer.execute("INSERT INTO history VALUES (?)", (index,))
+                    writer.commit()
+                    writer.execute("INSERT INTO history VALUES (100)")
+                sent: list[Path] = []
+
+                def transfer(
+                    arguments: list[str],
+                    *,
+                    check: bool,
+                    sent: list[Path] = sent,
+                    root: Path = root,
+                    present: tuple[str, ...] = present,
+                ) -> subprocess.CompletedProcess[str]:
+                    self.assertFalse(check)
+                    self.assertEqual(len(arguments), 2)
+                    self.assertEqual(arguments[0], "/usr/bin/sz")
+                    archive = Path(arguments[1])
+                    sent.append(archive)
+                    restored = root / "restored"
+                    with tarfile.open(archive) as package:
+                        self.assertEqual(package.getnames(), list(present))
+                        package.extractall(restored, filter="data")
+                    for index, name in enumerate(present):
+                        with closing(sqlite3.connect(restored / name)) as reader:
+                            self.assertEqual(
+                                reader.execute("SELECT * FROM history").fetchall(),
+                                [(index,)],
+                            )
+                            self.assertEqual(
+                                reader.execute("PRAGMA integrity_check").fetchone(),
+                                ("ok",),
+                            )
+                            self.assertEqual(
+                                reader.execute("PRAGMA journal_mode").fetchone(),
+                                ("delete",),
+                            )
+                    return subprocess.CompletedProcess(arguments, 7)
+
+                with (
+                    patch("storage.backup.shutil.which", return_value="/usr/bin/sz"),
+                    patch("storage.backup.subprocess.run", side_effect=transfer),
+                ):
+                    self.assertEqual(
+                        send_all_backup(root / "db.sqlite3", root / "ble.sqlite3"), 7
+                    )
+                self.assertEqual(len(sent), 1)
+                self.assertFalse(sent[0].parent.exists())
+                for name in ("db.sqlite3", "ble.sqlite3"):
+                    self.assertEqual((root / name).exists(), name in present)
+
+    def test_all_backup_with_no_stores_does_not_transfer(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("storage.backup.subprocess.run") as run,
+            self.assertRaisesRegex(FileNotFoundError, "no Wi-Fi or BLE database"),
+        ):
+            root = Path(directory)
+            send_all_backup(root / "db.sqlite3", root / "ble.sqlite3")
+        run.assert_not_called()

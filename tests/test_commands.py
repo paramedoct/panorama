@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from config import CONFIG, AppConfig
+from config import BLE_DATABASE_PATH, CONFIG, AppConfig
 from system import service
 
 
@@ -47,6 +47,22 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(commands.main(["backup"]), 7)
             backup.assert_called_once_with(config.database_path, layout="single")
+
+    def test_all_backup_uses_both_source_databases_and_returns_transfer_status(
+        self,
+    ) -> None:
+        config = AppConfig(
+            database_path=Path("/var/lib/survey-802.11/monthly"),
+            database_layout="monthly",
+        )
+        with (
+            patch.object(commands, "CONFIG", config),
+            patch("commands.send_all_backup", return_value=7) as backup,
+        ):
+            self.assertEqual(commands.main(["backup", "--all"]), 7)
+            backup.assert_called_once_with(
+                config.database_path, BLE_DATABASE_PATH, layout="monthly"
+            )
 
     def test_service_status_unavailable_and_properties(self) -> None:
         with patch(
