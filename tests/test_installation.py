@@ -74,18 +74,12 @@ fi
             self.assertNotIn("systemctl stop", history)
             self.assertIn("pip install --quiet", history)
             self.assertIn("--no-build-isolation --no-deps --no-index", history)
-            legacy = destination / "var/lib/survey-802.11/survey-802.11.db"
-            legacy.parent.mkdir(parents=True)
-            legacy.write_bytes(b"retained database")
-            Path(str(legacy) + "-wal").write_bytes(b"retained wal")
-            Path(str(legacy) + "-shm").write_bytes(b"retained shm")
+            data = destination / "var/lib/survey-802.11/db.sqlite3"
+            data.parent.mkdir(parents=True)
+            data.write_bytes(b"retained database")
             environment["SURVEY_TEST_ACTIVE"] = "1"
             subprocess.run(["make"], env=environment, capture_output=True, check=True)
-            data = legacy.with_name("db.sqlite3")
-            self.assertFalse(legacy.exists())
             self.assertEqual(data.read_bytes(), b"retained database")
-            self.assertEqual(Path(str(data) + "-wal").read_bytes(), b"retained wal")
-            self.assertEqual(Path(str(data) + "-shm").read_bytes(), b"retained shm")
             self.assertIn("systemctl stop survey-802.11.service", log.read_text())
             self.assertIn("systemctl start survey-802.11.service", log.read_text())
             self.assertIn(

@@ -27,16 +27,6 @@ all:
 	  indicator_was_active=true
 	  systemctl stop survey-802.11-indicator.service
 	fi
-	legacy_database="$(DESTDIR)/var/lib/survey-802.11/survey-802.11.db"
-	database="$(DESTDIR)/var/lib/survey-802.11/db.sqlite3"
-	if [ -e "$$legacy_database" ] && [ ! -e "$$database" ]; then
-	  mv "$$legacy_database" "$$database"
-	  for suffix in -wal -shm; do
-	    if [ -e "$$legacy_database$$suffix" ]; then
-	      mv "$$legacy_database$$suffix" "$$database$$suffix"
-	    fi
-	  done
-	fi
 	install -d -m 0755 "$(DESTDIR)/opt/survey-802.11" \
 	  "$(DESTDIR)/etc/systemd/system" \
 	  "$(DESTDIR)/usr/local/bin"
