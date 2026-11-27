@@ -17,7 +17,6 @@ all:
 	  ''|/*) ;;
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
-	"$(ROOT_DIR)/3rdparty/setup-debian.sh"
 	was_active=false
 	if systemctl is-active --quiet survey-802.11.service; then
 	  was_active=true
