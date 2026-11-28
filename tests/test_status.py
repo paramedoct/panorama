@@ -16,7 +16,7 @@ from radio.wlan.config import WlanConfig
 from radio.wlan.database import READABLE_SCHEMA_VERSIONS, Storage
 from radio.wlan.model import Observation
 from storage.history import summarize
-from system.json_file import write_json
+from system.json import write_json
 from system.status import _format_bytes, _print_status, show_wlan_status
 from tests.helpers import sample_scan
 
@@ -190,7 +190,7 @@ class ReportingTests(unittest.TestCase):
             path = Path(directory) / "status.json"
             write_json(path, {"counter": 1})
             with (
-                patch("system.json_file.os.replace", side_effect=OSError("failure")),
+                patch("system.json.os.replace", side_effect=OSError("failure")),
                 self.assertRaises(OSError),
             ):
                 write_json(path, {"counter": 2})

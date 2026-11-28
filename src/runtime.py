@@ -24,7 +24,7 @@ from radio.wlan.interface import prepare_interface, restore_interface
 from radio.wlan.scanner import IwScanner
 from storage.boots import read_boot_id, register_boot
 from system.indicator import indicate
-from system.json_file import write_json
+from system.json import write_json
 from system.lifecycle import SystemClock, shutdown_signals
 from system.runtime_status import RuntimeStatus
 from system.service import notify_ready

@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from config import RUNTIME_DIRECTORY
-from system.json_file import write_json
+from system.json import write_json
 
 _LOG = logging.getLogger(__name__)
 _STATE_PATH = RUNTIME_DIRECTORY / "bt-adapter-state.json"

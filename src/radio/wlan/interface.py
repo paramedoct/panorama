@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from config import RUNTIME_DIRECTORY
-from system.json_file import write_json
+from system.json import write_json
 
 _LOG = logging.getLogger(__name__)
 DEFAULT_STATE = RUNTIME_DIRECTORY / "interface-state.json"
