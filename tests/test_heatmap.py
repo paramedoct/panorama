@@ -6,12 +6,13 @@ import unittest
 from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import replace
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
 import commands
 from config import AppConfig
-from heatmap import open_heatmap, write_heatmap
+from heatmap import _render, open_heatmap, write_heatmap
 from model import BleReport, Boot, BtScan, ClassicReport, Observation
 from storage.boots import register_boot
 from storage.bt_database import open_bt_database, save_bt_scan
@@ -40,7 +41,9 @@ class HeatmapTests(unittest.TestCase):
                 wlan.save(
                     replace(
                         sample_scan(
-                            Observation(_ADDRESS.lower(), 2412, signal_dbm=-65.1),
+                            Observation(
+                                _ADDRESS.lower(), 2412, b"wifi", signal_dbm=-65.1
+                            ),
                             Observation(_ADDRESS.lower(), 5180),
                         ),
                         boot=boot,
@@ -79,7 +82,9 @@ class HeatmapTests(unittest.TestCase):
         with Storage(self.wlan) as wlan:
             wlan.save(
                 replace(
-                    sample_scan(Observation(_ADDRESS.lower(), 2412, signal_dbm=-65.0)),
+                    sample_scan(
+                        Observation(_ADDRESS.lower(), 2412, b"wifi", signal_dbm=-65.0)
+                    ),
                     boot=boot,
                 )
             )
@@ -87,6 +92,87 @@ class HeatmapTests(unittest.TestCase):
             read_signal_bins(self.wlan, self.bt, self.registry, limit=1),
             ([boot], (Counter({(12, -65): 1}), Counter(), Counter())),
         )
+
+    def test_each_bin_counts_distinct_ssids_and_bluetooth_devices(self) -> None:
+        boot = register_boot(self.registry, "first")
+        other_address = "00:11:22:33:44:55"
+        wifi = Observation(_ADDRESS.lower(), 2412, b"wifi", signal_dbm=-70.1)
+        scan = replace(
+            sample_scan(
+                wifi,
+                replace(wifi, bssid=other_address, signal_dbm=-73),
+                replace(wifi, frequency_mhz=5180, signal_dbm=-70),
+                replace(wifi, bssid="aa:bb:cc:dd:ee:00", ssid_bytes=b"other"),
+                replace(wifi, bssid="aa:bb:cc:dd:ee:11", ssid_bytes=b""),
+                replace(wifi, bssid="aa:bb:cc:dd:ee:22", ssid_bytes=None),
+            ),
+            boot=boot,
+        )
+        with Storage(self.wlan) as wlan:
+            wlan.save(scan)
+            wlan.save(scan)
+        ble = BleReport(0, _ADDRESS, 1, 0, -65, b"")
+        classic = ClassicReport(_ADDRESS, 1, -73, b"")
+        with open_bt_database(self.bt) as bt:
+            for _ in range(2):
+                save_bt_scan(
+                    bt,
+                    BtScan(
+                        0,
+                        1,
+                        boot,
+                        "success",
+                        None,
+                        (ble, replace(ble, address_type=1)),
+                        (
+                            classic,
+                            replace(classic, address=other_address, rssi_dbm=-78),
+                        ),
+                    ),
+                )
+        self.assertEqual(
+            read_signal_bins(self.wlan, self.bt, self.registry, limit=10),
+            (
+                [boot],
+                (
+                    Counter({(1, -75): 2, (1, -70): 1}),
+                    Counter({(1, -65): 2}),
+                    Counter({(1, -75): 1, (1, -80): 1}),
+                ),
+            ),
+        )
+
+    @unittest.skipUnless(find_spec("matplotlib"), "Matplotlib is unavailable")
+    def test_same_count_has_the_same_color_across_boots_and_panels(self) -> None:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        boots = [Boot("first", 1), Boot("second", 2)]
+        panels = (
+            Counter({(1, -65): 2, (2, -65): 2, (2, -80): 4}),
+            Counter({(1, -75): 2}),
+            Counter({(2, -65): 6}),
+        )
+        print_png = FigureCanvasAgg.print_png
+
+        def verify_and_render(canvas: FigureCanvasAgg, filename: str) -> None:
+            wifi, ble, classic, legend = canvas.figure.axes
+            self.assertEqual(legend.get_title(loc="left"), "Count")
+            self.assertEqual(legend.get_ylim(), (0, 6))
+            wifi_colors, ble_colors, classic_colors = (
+                axis.collections[0] for axis in (wifi, ble, classic)
+            )
+            self.assertEqual(wifi_colors.get_array().tolist(), [2, 2, 4])
+            self.assertIs(wifi_colors.norm, ble_colors.norm)
+            self.assertIs(wifi_colors.norm, classic_colors.norm)
+            print_png(canvas, filename)
+            colors = wifi_colors.get_facecolors().tolist()
+            self.assertEqual(colors[0], colors[1])
+            self.assertEqual(colors[0], ble_colors.get_facecolors().tolist()[0])
+            self.assertNotEqual(colors[0], colors[2])
+
+        with patch.object(FigureCanvasAgg, "print_png", verify_and_render):
+            _render(panels, boots, self.output)
+        self.assertTrue(self.output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
     def test_conflicting_boot_identity_is_rejected(self) -> None:
         register_boot(self.registry, "first")

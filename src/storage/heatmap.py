@@ -1,8 +1,8 @@
-"""Read per-boot signal-strength histograms from the observation databases."""
+"""Count distinct radio identities per boot and signal-strength bin."""
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import ExitStack, closing
 from math import floor, isfinite
 from pathlib import Path
@@ -13,6 +13,32 @@ from storage.database import connect_readonly
 
 SIGNAL_BIN_DB = 5
 type SignalBins = Counter[tuple[int, int]]
+
+_WLAN_SIGNALS = """
+SELECT b.boot_number, o.signal_dbm, n.ssid_bytes, NULL
+FROM boot AS b
+JOIN scan AS s ON s.boot_id = b.boot_id
+JOIN observation_record AS o ON o.scan_id = s.id
+JOIN observation_profile AS p ON p.id = o.profile_id
+JOIN network_name AS n ON n.id = p.name_id
+WHERE b.boot_number >= ? AND o.signal_dbm IS NOT NULL AND n.ssid_bytes != X''
+"""
+
+_BLE_SIGNALS = """
+SELECT b.boot_number, o.rssi_dbm, o.address, o.address_type
+FROM boot AS b
+JOIN scan AS s ON s.boot_id = b.boot_id
+JOIN observation AS o ON o.scan_id = s.id
+WHERE b.boot_number >= ? AND o.rssi_dbm IS NOT NULL
+"""
+
+_CLASSIC_SIGNALS = """
+SELECT b.boot_number, o.rssi_dbm, o.address, NULL
+FROM boot AS b
+JOIN scan AS s ON s.boot_id = b.boot_id
+JOIN classic_observation AS o ON o.scan_id = s.id
+WHERE b.boot_number >= ? AND o.rssi_dbm IS NOT NULL
+"""
 
 
 def _open_snapshot(stack: ExitStack, path: Path) -> Connection | None:
@@ -41,26 +67,17 @@ def _latest_boots(readers: tuple[Connection | None, ...], limit: int) -> list[Bo
     return [Boot(by_number[number], number) for number in sorted(by_number)[-limit:]]
 
 
-def _read_bins(
-    reader: Connection | None, cutoff: int, table: str, column: str
-) -> SignalBins:
-    bins: SignalBins = Counter()
+def _read_bins(reader: Connection | None, cutoff: int, query: str) -> SignalBins:
     if reader is None:
-        return bins
-    for number, signal in reader.execute(
-        f"""
-        SELECT b.boot_number, o.{column}
-        FROM boot AS b
-        JOIN scan AS s ON s.boot_id = b.boot_id
-        JOIN {table} AS o ON o.scan_id = s.id
-        WHERE b.boot_number >= ? AND o.{column} IS NOT NULL
-        """,
-        (cutoff,),
-    ):
+        return Counter()
+    identities: dict[tuple[int, int], set[tuple[bytes | str, int | None]]] = (
+        defaultdict(set)
+    )
+    for number, signal, identity, address_type in reader.execute(query, (cutoff,)):
         if isfinite(signal):
             dbm = floor(signal / SIGNAL_BIN_DB) * SIGNAL_BIN_DB
-            bins[number, dbm] += 1
-    return bins
+            identities[number, dbm].add((identity, address_type))
+    return Counter({signal_bin: len(items) for signal_bin, items in identities.items()})
 
 
 def read_signal_bins(
@@ -80,7 +97,7 @@ def read_signal_bins(
             return boots, (Counter(), Counter(), Counter())
         cutoff = boots[0].boot_number
         return boots, (
-            _read_bins(wlan, cutoff, "observation_record", "signal_dbm"),
-            _read_bins(bt, cutoff, "observation", "rssi_dbm"),
-            _read_bins(bt, cutoff, "classic_observation", "rssi_dbm"),
+            _read_bins(wlan, cutoff, _WLAN_SIGNALS),
+            _read_bins(bt, cutoff, _BLE_SIGNALS),
+            _read_bins(bt, cutoff, _CLASSIC_SIGNALS),
         )

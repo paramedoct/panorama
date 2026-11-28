@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections import Counter
 from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,7 +25,7 @@ def _render(
         from matplotlib.colors import LinearSegmentedColormap, Normalize
         from matplotlib.figure import Figure
         from matplotlib.patches import Rectangle
-        from matplotlib.ticker import MultipleLocator, PercentFormatter
+        from matplotlib.ticker import MaxNLocator, MultipleLocator
     except ImportError as error:
         raise RuntimeError(
             "heatmap requires Matplotlib; run ./3rdparty/setup-debian.sh"
@@ -35,7 +34,8 @@ def _render(
     levels = {strength for bins in panels for _, strength in bins}
     lower = min(-100, min(levels, default=-100))
     upper = max(-30, max(levels, default=-35) + SIGNAL_BIN_DB)
-    scale = Normalize(vmin=0, vmax=1)
+    maximum = max((count for bins in panels for count in bins.values()), default=1)
+    scale = Normalize(vmin=0, vmax=maximum)
     positions = {boot.boot_number: index for index, boot in enumerate(boots)}
     colors = LinearSegmentedColormap.from_list("signal_density", _COLORS)
     figure = Figure(figsize=(14.4, 4.74), dpi=100, facecolor="white")
@@ -55,17 +55,12 @@ def _render(
         axis.tick_params(which="minor", length=0)
         axis.spines[["top", "right"]].set_visible(False)
         if bins:
-            totals: Counter[int] = Counter()
-            for (number, _), count in bins.items():
-                totals[number] += count
             patches = [
                 Rectangle((positions[number], strength), 1, SIGNAL_BIN_DB)
                 for number, strength in bins
             ]
             collection = PatchCollection(patches, cmap=colors, norm=scale)
-            collection.set_array(
-                [count / totals[number] for (number, _), count in bins.items()]
-            )
+            collection.set_array(list(bins.values()))
             axis.add_collection(collection)
         else:
             axis.text(
@@ -91,12 +86,11 @@ def _render(
         "Signal strength (dBm)", x=0.012, y=0.5145, fontsize=11, color=_INK
     )
     legend = figure.add_axes((0.916, 0.145, 0.0125, 0.739))
-    legend.set_title("Share", fontsize=11, color=_INK, loc="left")
+    legend.set_title("Count", fontsize=11, color=_INK, loc="left")
     figure.colorbar(
         ScalarMappable(norm=scale, cmap=colors),
         cax=legend,
-        ticks=[0, 0.25, 0.5, 0.75, 1],
-        format=PercentFormatter(xmax=1),
+        ticks=MaxNLocator(nbins=4, integer=True),
     )
     canvas.print_png(str(output))
 
