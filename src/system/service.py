@@ -34,7 +34,7 @@ def notify_ready() -> None:
         channel.sendto(b"READY=1", address)
 
 
-def service_status(unit: str = WLAN_SERVICE_NAME) -> dict[str, str]:
+def service_status(unit: str) -> dict[str, str]:
     try:
         result = subprocess.run(
             [

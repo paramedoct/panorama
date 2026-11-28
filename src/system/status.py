@@ -11,6 +11,7 @@ from model import format_elapsed
 from storage.history import summarize
 from system import service
 from system.runtime_status import read_runtime_status
+from wlan.database import READABLE_SCHEMA_VERSIONS
 
 
 def existing_parent(path: Path) -> Path:
@@ -108,10 +109,10 @@ def _print_status(payload: dict[str, object]) -> None:
 
 def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
     runtime = _read_runtime(config.database_path, status_path)
-    history = summarize(config.database_path)
-    service_state = service.service_status().get("ActiveState") or "unknown"
+    history = summarize(config.database_path, schema_versions=READABLE_SCHEMA_VERSIONS)
+    service_state = service.service_status(service.WLAN_SERVICE_NAME)
     summary: dict[str, object] = {
-        "service": service_state,
+        "service": service_state.get("ActiveState") or "unknown",
         "last_scan": _last_scan(history, runtime),
         "log": {
             "successful": history.get("successful_scans"),
@@ -132,7 +133,7 @@ def show_bt_status(database_path: Path, status_path: Path, as_json: bool) -> int
     runtime = _read_runtime(database_path, status_path)
     service_state = service.service_status(service.BT_SERVICE_NAME)
     active = service_state.get("ActiveState") or "unknown"
-    history = summarize(database_path, schema_version=BT_SCHEMA_VERSION)
+    history = summarize(database_path, schema_versions=(BT_SCHEMA_VERSION,))
     scan = _last_scan(history, runtime)
     stored_error = history.get("last_error")
     error = runtime.get("last_error") or (

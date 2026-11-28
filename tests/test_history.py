@@ -22,18 +22,21 @@ from model import (
 )
 from storage.history import ObservationCount, list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
-from wlan.database import Storage
+from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
 
 
 class HistoryTests(unittest.TestCase):
     def test_summary_orders_by_boot_and_elapsed_time(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "history"
-            self.assertEqual(summarize(path), {"available": False})
+            self.assertEqual(
+                summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS),
+                {"available": False},
+            )
             self.assertFalse(path.exists())
             second = Boot("second", 2)
             with Storage(path) as store:
-                empty = summarize(path)
+                empty = summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)
                 self.assertEqual(empty["counts_by_status"], {})
                 self.assertIsNone(empty["last_scan"])
                 self.assertIsNone(empty["last_error"])
@@ -50,7 +53,7 @@ class HistoryTests(unittest.TestCase):
                     )
                 store.save(replace(sample_scan(), boot=second, finished_elapsed_s=2))
                 store.save(replace(sample_scan(), boot=second))
-            summary = summarize(path)
+            summary = summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)
             self.assertEqual(summary["successful_scans"], 2)
             self.assertEqual(summary["failed_scans"], 3)
             self.assertEqual(

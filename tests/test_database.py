@@ -12,7 +12,7 @@ from model import Observation
 from storage.heatmap import read_signal_bins
 from storage.history import list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
-from wlan.database import SCHEMA_VERSION, Storage
+from wlan.database import READABLE_SCHEMA_VERSIONS, SCHEMA_VERSION, Storage
 
 
 class StorageTests(unittest.TestCase):
@@ -88,7 +88,12 @@ class StorageTests(unittest.TestCase):
                     connection.execute(view)
                     connection.execute("PRAGMA user_version = 5")
 
-            self.assertEqual(summarize(wlan)["successful_scans"], 3)
+            self.assertEqual(
+                summarize(wlan, schema_versions=READABLE_SCHEMA_VERSIONS)[
+                    "successful_scans"
+                ],
+                3,
+            )
             reading = list_observation_counts(wlan, bt, TEST_BOOT.boot_id)[0].rssi_dbm
             self.assertEqual(reading, -55)
             self.assertIs(type(reading), int)
@@ -139,7 +144,7 @@ class StorageTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     RuntimeError, "unsupported database schema"
                 ):
-                    summarize(path)
+                    summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)
 
     def test_rollback_on_invalid_observation_and_disk_full(self) -> None:
         with (

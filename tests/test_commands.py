@@ -211,7 +211,7 @@ class CommandTests(unittest.TestCase):
         with patch(
             "system.service.subprocess.run", side_effect=FileNotFoundError("missing")
         ):
-            self.assertIn("error", service.service_status())
+            self.assertIn("error", service.service_status(service.WLAN_SERVICE_NAME))
         with patch(
             "system.service.subprocess.run",
             return_value=subprocess.CompletedProcess(
@@ -219,6 +219,6 @@ class CommandTests(unittest.TestCase):
             ),
         ):
             self.assertEqual(
-                service.service_status(),
+                service.service_status(service.WLAN_SERVICE_NAME),
                 {"ActiveState": "active", "UnitFileState": "enabled"},
             )

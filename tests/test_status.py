@@ -18,7 +18,7 @@ from storage.history import summarize
 from system.json_file import write_json
 from system.status import _format_bytes, _print_status, show_status
 from tests.helpers import sample_scan
-from wlan.database import Storage
+from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
 
 
 class ReportingTests(unittest.TestCase):
@@ -179,7 +179,12 @@ class ReportingTests(unittest.TestCase):
             path = Path(directory) / "special ?# file.db"
             with Storage(path) as storage:
                 storage.save(sample_scan())
-            self.assertEqual(summarize(path)["successful_scans"], 1)
+            self.assertEqual(
+                summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)[
+                    "successful_scans"
+                ],
+                1,
+            )
             self.assertTrue(os.path.exists(path))
 
     def test_atomic_status_replacement(self) -> None:

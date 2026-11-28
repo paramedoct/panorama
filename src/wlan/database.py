@@ -15,6 +15,7 @@ from storage.sqlite import create_schema, needs_schema
 
 SCHEMA_VERSION = 6
 REAL_SIGNAL_SCHEMA_VERSION = 5
+READABLE_SCHEMA_VERSIONS = (REAL_SIGNAL_SCHEMA_VERSION, SCHEMA_VERSION)
 _SCHEMA_NAME = "database schema version"
 _SCHEMA = """
 CREATE TABLE scan (

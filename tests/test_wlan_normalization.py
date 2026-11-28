@@ -11,7 +11,7 @@ from pathlib import Path
 from model import Observation, Scan
 from storage.history import summarize
 from tests.helpers import sample_scan
-from wlan.database import Storage
+from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
 
 
 def varied_scans() -> list[Scan]:
@@ -82,8 +82,18 @@ class NormalizationTests(unittest.TestCase):
                 for scan in scans[5:]:
                     storage.save(scan)
                 self.assertEqual(rows(storage.connection), expected)
-                self.assertEqual(summarize(path)["successful_scans"], len(scans) - 3)
-                self.assertEqual(summarize(path)["failed_scans"], 3)
+                self.assertEqual(
+                    summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)[
+                        "successful_scans"
+                    ],
+                    len(scans) - 3,
+                )
+                self.assertEqual(
+                    summarize(path, schema_versions=READABLE_SCHEMA_VERSIONS)[
+                        "failed_scans"
+                    ],
+                    3,
+                )
                 self.assertEqual(
                     storage.connection.execute(
                         "SELECT count(*) FROM network_name"

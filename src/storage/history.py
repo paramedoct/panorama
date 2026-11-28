@@ -10,7 +10,6 @@ from typing import Literal
 
 from model import BleAddressType, ble_address_type
 from storage.sqlite import connect_readonly
-from wlan.database import REAL_SIGNAL_SCHEMA_VERSION, SCHEMA_VERSION
 
 
 @dataclass(frozen=True)
@@ -130,16 +129,13 @@ def _latest_scan(
     }
 
 
-def summarize(path: Path, *, schema_version: int = SCHEMA_VERSION) -> dict[str, object]:
+def summarize(path: Path, *, schema_versions: tuple[int, ...]) -> dict[str, object]:
     if not path.exists():
         return {"available": False}
     with closing(connect_readonly(path)) as reader:
         reader.execute("BEGIN")
         version = reader.execute("PRAGMA user_version").fetchone()[0]
-        supported_versions = {schema_version}
-        if schema_version == SCHEMA_VERSION:
-            supported_versions.add(REAL_SIGNAL_SCHEMA_VERSION)
-        if version not in supported_versions:
+        if version not in schema_versions:
             raise RuntimeError(f"unsupported database schema version: {version}")
         counts = dict(
             reader.execute("SELECT status, count(*) FROM scan GROUP BY status")
