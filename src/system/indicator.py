@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import subprocess
 import time
@@ -11,6 +10,7 @@ from threading import Event, Lock, Thread
 from typing import Literal
 
 from storage.boots import read_boot_id
+from system.runtime_status import read_runtime_status
 from system.service import WLAN_SERVICE_NAME
 
 _LOG = logging.getLogger(__name__)
@@ -65,8 +65,8 @@ def sample(status_path: Path, boot_id: str) -> Mode:
     # A stopped collector need not have a runtime status file.
     if service.get("ActiveState") == "inactive" and service.get("Result") == "success":
         return "default"
-    value = json.loads(status_path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
+    value = read_runtime_status(status_path)
+    if value is None:
         return "abnormal"
     return classify(service, value, boot_id, time.monotonic_ns() // 1_000_000_000)
 

@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from config import RUNTIME_DIRECTORY
-from system.status import write_status
+from system.json_file import write_json
 
 _LOG = logging.getLogger(__name__)
 DEFAULT_STATE = RUNTIME_DIRECTORY / "interface-state.json"
@@ -78,7 +78,7 @@ def prepare_interface(device: str, state_path: Path = DEFAULT_STATE) -> None:
     if managed != "yes":
         raise RuntimeError(f"unexpected NetworkManager managed state: {managed!r}")
     # Save before changing state so ExecStopPost can recover partial startup.
-    write_status(state_path, {"device": device, "managed": True})
+    write_json(state_path, {"device": device, "managed": True})
     _require_success(_nmcli(["device", "set", device, "managed", "no"]))
     result = _nmcli(["--get-values", "GENERAL.NM-MANAGED", "device", "show", device])
     _require_success(result)

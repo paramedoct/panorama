@@ -23,8 +23,9 @@ from storage.boots import read_boot_id, register_boot
 from system.bluetooth import prepare_bt_adapter, restore_bt_adapter
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
+from system.json_file import write_json
+from system.runtime_status import RuntimeStatus
 from system.service import notify_ready
-from system.status import write_status
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -94,18 +95,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.command == "prepare-bt-adapter":
             now = SystemClock().monotonic_ms() // 1_000
             try:
-                write_status(
-                    BT_STATUS_PATH,
-                    {
-                        "device": "hci0",
-                        "database_path": str(BT_DATABASE_PATH),
-                        "running": False,
-                        "last_error": str(error),
-                        "boot_id": read_boot_id(),
-                        "last_error_elapsed_s": now,
-                        "updated_elapsed_s": now,
-                    },
-                )
+                status: RuntimeStatus = {
+                    "device": "hci0",
+                    "database_path": str(BT_DATABASE_PATH),
+                    "running": False,
+                    "last_error": str(error),
+                    "boot_id": read_boot_id(),
+                    "last_error_elapsed_s": now,
+                    "updated_elapsed_s": now,
+                }
+                write_json(BT_STATUS_PATH, status)
             except OSError as status_error:
                 print(
                     f"error: cannot publish Bluetooth status: {status_error}",

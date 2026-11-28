@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from config import RUNTIME_DIRECTORY
-from system.status import write_status
+from system.json_file import write_json
 
 _LOG = logging.getLogger(__name__)
 _STATE_PATH = RUNTIME_DIRECTORY / "bt-adapter-state.json"
@@ -119,6 +119,6 @@ def prepare_bt_adapter(state_path: Path = _STATE_PATH) -> None:
     if powered:
         return
     # Save before making changes so ExecStopPost also covers a failed startup.
-    write_status(state_path, {"powered": powered})
+    write_json(state_path, {"powered": powered})
     _adapter_property("Set", "ssv", "b", "true")
     _LOG.info("powered on hci0 for Bluetooth discovery")

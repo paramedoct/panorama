@@ -17,7 +17,8 @@ from config import AppConfig
 from model import Boot, Observation, Scan, ScanError, ScanStatus
 from storage.database import Storage
 from storage.metrics import StorageMetrics
-from system.status import write_status
+from system.json_file import write_json
+from system.runtime_status import RuntimeStatus
 
 _LOG = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class Collector:
         self.successful_scans = 0
         self.failed_scans = 0
         self.skipped_periods = 0
-        self.state: dict[str, object] = {
+        self.state: RuntimeStatus = {
             "pid": os.getpid(),
             "boot_id": boot.boot_id,
             "boot_number": boot.boot_number,
@@ -98,7 +99,7 @@ class Collector:
         self.state["successful_scans"] = self.successful_scans
         self.state["failed_scans"] = self.failed_scans
         self.state["skipped_periods"] = self.skipped_periods
-        write_status(self.status_path, self.state)
+        write_json(self.status_path, self.state)
 
     def _scan(self) -> Scan:
         started_elapsed_s = self.clock.monotonic_ms() // 1_000

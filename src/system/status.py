@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
-import tempfile
 from pathlib import Path
 from typing import cast
 
@@ -12,25 +10,7 @@ from model import format_elapsed
 from storage.bt_database import SCHEMA_VERSION as BT_SCHEMA_VERSION
 from storage.history import summarize
 from system import service
-
-
-def write_status(path: Path, payload: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=".status-", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            json.dump(payload, stream, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-            os.fchmod(stream.fileno(), 0o640)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+from system.runtime_status import read_runtime_status
 
 
 def existing_parent(path: Path) -> Path:
@@ -50,15 +30,12 @@ def _storage_status(path: Path) -> dict[str, int]:
 
 def _read_runtime(database_path: Path, status_path: Path) -> dict[str, object]:
     try:
-        value = json.loads(status_path.read_text(encoding="utf-8"))
-        if not isinstance(value, dict):
-            raise ValueError("runtime status must be an object")
-        runtime: dict[str, object] = cast(dict[str, object], value)
-        if runtime.get("database_path") != str(database_path):
-            raise ValueError("runtime status describes a different database")
-        return runtime
+        runtime = read_runtime_status(status_path)
     except (OSError, ValueError):
         return {}
+    if runtime is None or runtime.get("database_path") != str(database_path):
+        return {}
+    return runtime
 
 
 def _last_scan(

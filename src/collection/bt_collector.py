@@ -11,7 +11,8 @@ from collection.bt_scanner import BtScanner, open_bt_scanner
 from collection.collector import Clock, SystemClock
 from model import BluetoothReports, Boot, BtScan, ScanError, ScanStatus
 from storage.bt_database import open_bt_database, save_bt_scan
-from system.status import write_status
+from system.json_file import write_json
+from system.runtime_status import RuntimeStatus
 
 _LOG = logging.getLogger(__name__)
 _INTERVAL_MS = 60_000
@@ -32,7 +33,7 @@ class BtCollector:
         self.status_path = status_path
         self.boot = boot
         self.clock = clock if clock is not None else SystemClock()
-        self.state: dict[str, object] = {
+        self.state: RuntimeStatus = {
             "device": "hci0",
             "boot_id": boot.boot_id,
             "boot_number": boot.boot_number,
@@ -49,7 +50,7 @@ class BtCollector:
 
     def _publish(self) -> None:
         self.state["updated_elapsed_s"] = self.clock.monotonic_ms() // 1_000
-        write_status(self.status_path, self.state)
+        write_json(self.status_path, self.state)
 
     def _record_error(self, error: str) -> None:
         self.state["last_error"] = error
@@ -116,12 +117,11 @@ class BtCollector:
                             channel.close()
                             scanner = None
                         scan_id = save_bt_scan(connection, scan)
-                        self.state.update(
-                            last_scan_id=scan_id,
-                            last_scan_elapsed_s=scan.finished_elapsed_s,
-                            last_scan_status=scan.status,
-                            last_observation_count=len(scan.reports)
-                            + len(scan.classic_reports),
+                        self.state["last_scan_id"] = scan_id
+                        self.state["last_scan_elapsed_s"] = scan.finished_elapsed_s
+                        self.state["last_scan_status"] = scan.status
+                        self.state["last_observation_count"] = len(scan.reports) + len(
+                            scan.classic_reports
                         )
                         if scan.error is not None:
                             self._record_error(scan.error)

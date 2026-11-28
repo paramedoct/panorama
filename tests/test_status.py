@@ -16,7 +16,8 @@ from config import AppConfig
 from model import Observation
 from storage.database import Storage
 from storage.history import summarize
-from system.status import _format_bytes, _print_status, show_status, write_status
+from system.json_file import write_json
+from system.status import _format_bytes, _print_status, show_status
 from tests.helpers import sample_scan
 
 
@@ -184,11 +185,11 @@ class ReportingTests(unittest.TestCase):
     def test_atomic_status_replacement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "status.json"
-            write_status(path, {"counter": 1})
+            write_json(path, {"counter": 1})
             with (
-                patch("system.status.os.replace", side_effect=OSError("failure")),
+                patch("system.json_file.os.replace", side_effect=OSError("failure")),
                 self.assertRaises(OSError),
             ):
-                write_status(path, {"counter": 2})
+                write_json(path, {"counter": 2})
             self.assertEqual(json.loads(path.read_text()), {"counter": 1})
             self.assertEqual(list(path.parent.iterdir()), [path])
