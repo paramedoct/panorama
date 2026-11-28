@@ -143,6 +143,36 @@ class HeatmapTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(find_spec("matplotlib"), "Matplotlib is unavailable")
+    def test_boot_gridlines_separate_columns_and_labels_stay_centered(self) -> None:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        boots = [Boot(str(number), number) for number in range(11, 21)]
+        with patch.object(FigureCanvasAgg, "print_png", autospec=True) as print_png:
+            _render((Counter({(11, -65): 1}), Counter(), Counter()), boots, self.output)
+        canvas = print_png.call_args.args[0]
+        canvas.draw()
+
+        for axis in canvas.figure.axes[:3]:
+            labels = axis.get_xticklabels()
+            self.assertEqual(
+                [label.get_text() for label in labels],
+                [str(boot.boot_number) for boot in boots],
+            )
+            self.assertEqual(
+                [label.get_position()[0] for label in labels],
+                [index + 0.5 for index in range(len(boots))],
+            )
+            self.assertFalse(any(line.get_visible() for line in axis.get_xgridlines()))
+            self.assertEqual(
+                [
+                    tick.get_loc()
+                    for tick in axis.xaxis.get_minor_ticks()
+                    if tick.gridline.get_visible() and 0 < tick.get_loc() < len(boots)
+                ],
+                list(range(1, len(boots))),
+            )
+
+    @unittest.skipUnless(find_spec("matplotlib"), "Matplotlib is unavailable")
     def test_same_count_has_the_same_color_across_boots_and_panels(self) -> None:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
 

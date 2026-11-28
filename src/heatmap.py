@@ -51,7 +51,9 @@ def _render(
         axis.set_xlim(0, max(len(boots), 1))
         axis.set_ylim(lower, upper)
         axis.set_axisbelow(False)
-        axis.grid(which="both", color="white", linewidth=0.45)
+        axis.grid(axis="x", which="major", visible=False)
+        axis.grid(axis="x", which="minor", color="white", linewidth=0.45)
+        axis.grid(axis="y", which="both", color="white", linewidth=0.45)
         axis.tick_params(which="minor", length=0)
         axis.spines[["top", "right"]].set_visible(False)
         if bins:
@@ -73,7 +75,7 @@ def _render(
                 color=_INK,
             )
 
-    ticks = range(0, len(boots), max(1, ceil(len(boots) / 6)))
+    ticks = range(0, len(boots), max(1, ceil(len(boots) / 10)))
     axes[0].set_xticks(
         [index + 0.5 for index in ticks],
         [str(boots[index].boot_number) for index in ticks],
