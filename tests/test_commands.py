@@ -124,18 +124,21 @@ class CommandTests(unittest.TestCase):
                 config.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
             )
 
-    def test_log_accepts_explicit_wlan_target(self) -> None:
+    def test_log_uses_current_kernel_boot_and_both_databases(self) -> None:
         output = io.StringIO()
         with (
-            patch("commands.list_ssids", return_value=[]) as history,
+            patch("commands.read_boot_id", return_value="kernel-boot"),
+            patch("commands.list_observation_counts", return_value=[]) as history,
             redirect_stdout(output),
         ):
-            self.assertEqual(commands.main(["log", "wlan"]), 0)
-            history.assert_called_once_with(CONFIG.database_path)
-        self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
+            self.assertEqual(commands.main(["log"]), 0)
+            history.assert_called_once_with(
+                CONFIG.database_path, BT_DATABASE_PATH, "kernel-boot"
+            )
+        self.assertEqual(output.getvalue(), "No observations for the current boot.\n")
 
-    def test_log_rejects_separate_bluetooth_targets(self) -> None:
-        for target in ("ble", "bluetooth"):
+    def test_log_rejects_previous_radio_subcommands(self) -> None:
+        for target in ("wlan", "bt", "ble", "bluetooth"):
             with (
                 self.subTest(target=target),
                 redirect_stderr(io.StringIO()),

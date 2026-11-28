@@ -10,9 +10,18 @@ from unittest.mock import patch
 
 from commands import main
 from config import AppConfig
-from model import Boot, Observation, ScanStatus
+from model import (
+    BleReport,
+    Boot,
+    BtLocalName,
+    BtScan,
+    ClassicReport,
+    Observation,
+    ScanStatus,
+)
+from storage.bt_database import open_bt_database, save_bt_scan
 from storage.database import Storage
-from storage.history import list_ssids, summarize
+from storage.history import ObservationCount, list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
 
 
@@ -71,115 +80,150 @@ class HistoryTests(unittest.TestCase):
                 },
             )
 
-    def test_names_merge_across_addresses_and_boots(self) -> None:
+    def test_wlan_counts_distinct_scans_and_uses_bssid_for_missing_ssids(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history"
-            alpha = Observation("aa:bb:cc:dd:ee:ff", 2412, b"alpha", "alpha")
-            beta = replace(
-                alpha,
-                bssid="11:22:33:44:55:66",
-                ssid_bytes=b"beta",
-                ssid_display="beta",
-            )
-            second = Boot("second", 2)
-            with Storage(path) as store:
-                for boot, at, observations in (
-                    (TEST_BOOT, 150, (alpha, replace(alpha, frequency_mhz=5180), beta)),
-                    (TEST_BOOT, 151, (alpha,)),
-                    (second, 1, (replace(alpha, bssid="00:11:22:33:44:55"),)),
-                    (second, 2, (beta,)),
-                    (second, 3, ()),
-                ):
-                    store.save(
-                        replace(
-                            sample_scan(*observations),
-                            boot=boot,
-                            started_elapsed_s=at,
-                            finished_elapsed_s=at + 1,
-                        )
-                    )
-            rows = list_ssids(path)
-            self.assertEqual([row.ssid_bytes for row in rows], [b"beta", b"alpha"])
-            self.assertEqual([row.detection_count for row in rows], [2, 3])
-            self.assertEqual(
-                [(row.boot_number, row.elapsed_s) for row in rows], [(2, 2), (2, 1)]
-            )
-
-    def test_raw_names_remain_distinct(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history.db"
-            base = Observation("aa:bb:cc:dd:ee:ff", 2412)
-            with Storage(path) as store:
-                for raw in (b"\xff", b"\xfe", b"", None, b"z"):
-                    store.save(sample_scan(replace(base, ssid_bytes=raw)))
+            wlan = Path(directory) / "wlan.sqlite3"
+            bt = Path(directory) / "bt.sqlite3"
+            known = Observation("aa:bb:cc:dd:ee:ff", 2412, b"alpha", "alpha")
+            second_ap = replace(known, bssid="00:11:22:33:44:55")
+            hidden = Observation("11:22:33:44:55:66", 2412, b"")
+            unknown = Observation("22:33:44:55:66:77", 2412)
+            with Storage(wlan) as store:
                 store.save(
-                    replace(
-                        sample_scan(replace(base, ssid_bytes=b"z")), started_elapsed_s=1
+                    sample_scan(
+                        known, second_ap, replace(known, frequency_mhz=5180), hidden
                     )
                 )
-            rows = list_ssids(path)
-            self.assertEqual(
-                [row.ssid_bytes for row in rows], [b"z", None, b"", b"\xfe", b"\xff"]
+                store.save(
+                    sample_scan(second_ap, replace(hidden, ssid_bytes=None), unknown)
+                )
+                store.save(replace(sample_scan(known), boot=Boot("another", 2)))
+            self.assertCountEqual(
+                list_observation_counts(wlan, bt, TEST_BOOT.boot_id),
+                [
+                    ObservationCount(2, "wlan", b"alpha"),
+                    ObservationCount(2, "wlan", hidden.bssid),
+                    ObservationCount(1, "wlan", unknown.bssid),
+                ],
             )
-            self.assertEqual(rows[0].elapsed_s, 1)
-            self.assertEqual([row.detection_count for row in rows], [2, 1, 1, 1, 1])
+            self.assertFalse(bt.exists())
 
-    def test_all_names_are_returned_and_empty_collection_is_supported(self) -> None:
+    def test_terminal_output_combines_radios_and_sorts_by_count(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history.db"
-            with Storage(path) as store:
-                self.assertEqual(list_ssids(path), [])
-                for index in range(101):
-                    store.save(
-                        sample_scan(
-                            Observation("aa:bb:cc:dd:ee:ff", 2412, str(index).encode())
-                        )
+            wlan = Path(directory) / "wlan.sqlite3"
+            bt = Path(directory) / "bt.sqlite3"
+            address = "AA:BB:CC:DD:EE:FF"
+            classic_address = "11:22:33:44:55:66"
+            boot = Boot("current", 2)
+            wifi = Observation(address.lower(), 2412, b"Cafe")
+            with Storage(wlan) as store:
+                for scan in (TEST_BOOT, boot, boot, boot, Boot("last-recorded", 3)):
+                    store.save(replace(sample_scan(wifi), boot=scan))
+            with open_bt_database(bt) as store:
+                save_bt_scan(
+                    store,
+                    BtScan(
+                        0,
+                        1,
+                        TEST_BOOT,
+                        "success",
+                        None,
+                        (BleReport(0, "FF:FF:FF:FF:FF:FF", 1, 0, -40, b""),),
+                    ),
+                )
+                for count in range(4):
+                    classic = (
+                        (ClassicReport(address, 1, -60, b""),) if count < 2 else ()
                     )
-            self.assertEqual(len(list_ssids(path)), 101)
+                    names = (
+                        ((address, BtLocalName("Speaker", complete=True)),)
+                        if count == 0
+                        else ()
+                    )
+                    save_bt_scan(
+                        store,
+                        BtScan(
+                            0,
+                            1,
+                            boot,
+                            "success",
+                            None,
+                            (BleReport(0, address, 1, 0, -42, b"\x04\x09Tag"),),
+                            classic,
+                            names,
+                        ),
+                    )
+                save_bt_scan(
+                    store,
+                    BtScan(
+                        0,
+                        1,
+                        boot,
+                        "success",
+                        None,
+                        (),
+                        (ClassicReport(classic_address, 1, -60, b""),),
+                    ),
+                )
+            output = io.StringIO()
+            with (
+                patch("commands.CONFIG", AppConfig(database_path=wlan)),
+                patch("commands.BT_DATABASE_PATH", bt),
+                patch("commands.read_boot_id", return_value=boot.boot_id),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(main(["log"]), 0)
+            self.assertEqual(
+                [line.split(maxsplit=2) for line in output.getvalue().splitlines()],
+                [
+                    ["COUNT", "TYPE", "NAME"],
+                    ["4", "ble", "Tag"],
+                    ["3", "wlan", "Cafe"],
+                    ["2", "classic", "Speaker"],
+                    ["1", "classic", classic_address],
+                ],
+            )
 
-    def test_terminal_output_is_readable_and_escapes_controls(self) -> None:
+    def test_terminal_output_escapes_controls_and_keeps_raw_ssids(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history.db"
+            path = Path(directory) / "wlan.sqlite3"
             with Storage(path) as store:
-                for raw in (b"Cafe",) * 12 + (b"line\n\x1b[31m", b"\xff", b"", None):
+                for raw in (b"line\n\x1b[31m", b"\xff", b"\xfe"):
                     store.save(sample_scan(Observation("aa:bb:cc:dd:ee:ff", 2412, raw)))
             output = io.StringIO()
             with (
                 patch("commands.CONFIG", AppConfig(database_path=path)),
+                patch("commands.BT_DATABASE_PATH", path.with_name("bt.sqlite3")),
+                patch("commands.read_boot_id", return_value=TEST_BOOT.boot_id),
                 redirect_stdout(output),
             ):
                 self.assertEqual(main(["log"]), 0)
-            lines = output.getvalue().splitlines()
-            self.assertEqual(len(lines), 6)
-            self.assertIn("ELAPSED", lines[0])
-            self.assertIn("COUNT", lines[0])
-            self.assertIn("SSID", lines[0])
-            self.assertTrue(all("00:00:00" in line for line in lines[1:]))
-            self.assertTrue(any(line.endswith("  Cafe") for line in lines))
-            for line in lines[1:]:
-                self.assertEqual(
-                    line.split()[2], "12" if line.endswith("  Cafe") else "1"
-                )
-            self.assertNotIn('"Cafe"', output.getvalue())
-            self.assertIn(r"line\n\x1b[31m", output.getvalue())
-            self.assertIn("<hex:ff>", output.getvalue())
-            self.assertIn("<hidden>", output.getvalue())
-            self.assertIn("<unknown>", output.getvalue())
-            self.assertNotIn("\x1b", output.getvalue())
+            text = output.getvalue()
+            self.assertIn(r"line\n\x1b[31m", text)
+            self.assertIn("<hex:ff>", text)
+            self.assertIn("<hex:fe>", text)
+            self.assertNotIn("\x1b", text)
 
-    def test_empty_terminal_output_and_old_options_are_removed(self) -> None:
+    def test_missing_databases_are_read_only_and_old_boot_is_excluded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "history.db"
-            with Storage(path):
-                pass
-            output = io.StringIO()
-            with (
-                patch("commands.CONFIG", AppConfig(database_path=path)),
-                redirect_stdout(output),
-            ):
-                self.assertEqual(main(["log"]), 0)
-            self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
-        for option in ("--limit", "--bssid", "--scan-id", "--before-id"):
+            wlan = Path(directory) / "wlan.sqlite3"
+            bt = Path(directory) / "bt.sqlite3"
+            self.assertEqual(list_observation_counts(wlan, bt, "current"), [])
+            self.assertFalse(wlan.exists())
+            self.assertFalse(bt.exists())
+            with Storage(wlan) as store:
+                store.save(sample_scan(Observation("aa:bb:cc:dd:ee:ff", 2412)))
+            self.assertEqual(list_observation_counts(wlan, bt, "current"), [])
+
+    def test_log_rejects_previous_detail_options(self) -> None:
+        for option in (
+            "--limit",
+            "--bssid",
+            "--scan-id",
+            "--before-id",
+            "--address",
+            "--address-type",
+        ):
             with (
                 self.subTest(option=option),
                 redirect_stderr(io.StringIO()),

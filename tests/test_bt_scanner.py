@@ -18,7 +18,7 @@ from collection.bt_scanner import (
 )
 from model import BtLocalName, BtScan, ScanError, bt_local_name
 from storage.bt_database import open_bt_database, save_bt_scan
-from storage.bt_history import list_bluetooth_devices
+from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 
 _ADDRESS = bytes.fromhex("665544332211")
@@ -163,12 +163,15 @@ class BtScannerTests(unittest.TestCase):
                             batch.classic_names,
                         ),
                     )
-            self.assertEqual(
-                {
-                    device.address_type: device.name
-                    for device in list_bluetooth_devices(database)
-                },
-                {0: "Tag", 1: "", None: "Classic Box"},
+            self.assertCountEqual(
+                list_observation_counts(
+                    database.with_name("wlan.sqlite3"), database, TEST_BOOT.boot_id
+                ),
+                [
+                    ObservationCount(2, "ble", "Tag"),
+                    ObservationCount(1, "ble", random.address),
+                    ObservationCount(1, "classic", "Classic Box"),
+                ],
             )
 
     def test_legacy_scan_response_in_extended_report(self) -> None:
