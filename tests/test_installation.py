@@ -164,8 +164,6 @@ fi
             "RuntimeDirectoryPreserve=yes",
         ):
             self.assertIn(directive, service)
-        self.assertIn("Wants=indicator.service", service)
-        self.assertIn("Also=indicator.service", service)
         indicator = Path("systemd/indicator.service").read_text()
         for directive in (
             "RestartSec=1",
@@ -208,6 +206,9 @@ fi
         for collector in (service, bluetooth):
             self.assertIn("Requires=panorama-boot.service", collector)
             self.assertIn("After=panorama-boot.service", collector)
+            self.assertIn("Wants=indicator.service", collector)
+            self.assertIn("After=indicator.service", collector)
+            self.assertNotIn("Also=indicator.service", collector)
 
     def test_make_dry_runs_and_invalid_target(self) -> None:
         for target in ([], ["clean"]):

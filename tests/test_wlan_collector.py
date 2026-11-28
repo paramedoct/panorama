@@ -217,6 +217,7 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(state["last_commit_elapsed_s"], 1)
                     self.assertEqual(state["successful_scans"], 1)
                     self.assertEqual(state["failed_scans"], 0)
+                    self.assertFalse(state["last_result_success"])
                     self.assertIn("locked", state["last_error"])
                     if scan.started_elapsed_s == 180:
                         assert blocker is not None
@@ -245,6 +246,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertFalse(state["running"])
             self.assertEqual(state["last_scan_id"], 2)
             self.assertEqual(state["successful_scans"], 2)
+            self.assertTrue(state["last_result_success"])
             self.assertEqual(state["skipped_periods"], 0)
             self.assertNotIn("storage_metrics", state)
 
@@ -269,10 +271,10 @@ class RuntimeTests(unittest.TestCase):
                 for key in (
                     "last_scan_id",
                     "last_commit_elapsed_s",
-                    "last_result_success",
-                    "last_result_elapsed_s",
                 ):
                     self.assertIsNone(state[key])
+                self.assertFalse(state["last_result_success"])
+                self.assertEqual(state["last_result_elapsed_s"], 131)
                 self.assertEqual(state["successful_scans"], 0)
                 self.assertEqual(state["failed_scans"], 0)
                 return original_save(storage, scan)

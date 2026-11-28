@@ -20,10 +20,10 @@ from radio.bt.adapter import prepare_bt_adapter, restore_bt_adapter
 from radio.bt.collector import BtCollector
 from radio.wlan.collector import Collector
 from radio.wlan.config import WLAN_CONFIG
-from radio.wlan.indicator import indicate
 from radio.wlan.interface import prepare_interface, restore_interface
 from radio.wlan.scanner import IwScanner
 from storage.boots import read_boot_id, register_boot
+from system.indicator import indicate
 from system.json_file import write_json
 from system.lifecycle import SystemClock, shutdown_signals
 from system.runtime_status import RuntimeStatus
@@ -55,7 +55,10 @@ def _parser() -> argparse.ArgumentParser:
         handler=lambda _: restore_bt_adapter()
     )
     indicator = subparsers.add_parser("indicate-status")
-    indicator.add_argument("--status-path", type=Path, default=WLAN_STATUS_PATH)
+    indicator.add_argument(
+        "--wlan-status-path", "--status-path", type=Path, default=WLAN_STATUS_PATH
+    )
+    indicator.add_argument("--bt-status-path", type=Path, default=BT_STATUS_PATH)
     indicator.set_defaults(handler=_indicate_status)
     return parser
 
@@ -89,7 +92,7 @@ def _collect_bt(arguments: argparse.Namespace) -> None:
 def _indicate_status(arguments: argparse.Namespace) -> None:
     stop = Event()
     with shutdown_signals(stop):
-        indicate(arguments.status_path, stop)
+        indicate(arguments.wlan_status_path, arguments.bt_status_path, stop)
 
 
 def _prepare_bluetooth(_: argparse.Namespace) -> None:

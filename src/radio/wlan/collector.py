@@ -135,6 +135,10 @@ class Collector:
                         self.state["last_error_elapsed_s"] = (
                             self.clock.monotonic_ms() // 1_000
                         )
+                        self.state["last_result_success"] = False
+                        self.state["last_result_elapsed_s"] = self.state[
+                            "last_error_elapsed_s"
+                        ]
                         _LOG.warning(
                             "skipping scan after database contention: %s", error
                         )

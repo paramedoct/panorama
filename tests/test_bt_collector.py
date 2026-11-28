@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -41,6 +42,12 @@ class BtCollectorTests(unittest.TestCase):
         def collect(duration_s: float, stop: Event) -> BluetoothReports:
             starts.append(clock.now)
             durations.append(duration_s)
+            if len(starts) > 1:
+                state = json.loads(status_path.read_text())
+                self.assertEqual(state["last_result_success"], len(starts) < 4)
+                self.assertEqual(
+                    state["last_result_elapsed_s"], (60, 120, 131)[len(starts) - 2]
+                )
             match len(starts):
                 case 1:
                     clock.now += round(duration_s * 1_000)
@@ -77,6 +84,7 @@ class BtCollectorTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, INVOCATION_ID="current-bt-run"),
             patch("radio.bt.collector.open_bt_scanner", open_scanner),
             patch("radio.bt.collector.save_bt_scan", save),
             self.assertLogs("radio.bt.collector", level="WARNING"),
@@ -87,7 +95,11 @@ class BtCollectorTests(unittest.TestCase):
             def ready() -> None:
                 self.assertEqual(channel_events, ["open"])
                 self.assertTrue(database.exists())
-                self.assertTrue(json.loads(status_path.read_text())["running"])
+                state = json.loads(status_path.read_text())
+                self.assertTrue(state["running"])
+                self.assertEqual(state["invocation_id"], "current-bt-run")
+                self.assertEqual(state["stale_after_s"], 180)
+                self.assertIsNone(state["last_result_success"])
 
             BtCollector(
                 database, stop, status_path=status_path, boot=TEST_BOOT, clock=clock
@@ -99,6 +111,8 @@ class BtCollectorTests(unittest.TestCase):
             self.assertFalse(state["running"])
             self.assertEqual(state["last_scan_id"], 4)
             self.assertEqual(state["last_scan_status"], "cancelled")
+            self.assertFalse(state["last_result_success"])
+            self.assertEqual(state["last_result_elapsed_s"], 185)
             self.assertEqual(state["boot_number"], 1)
             self.assertEqual(state["last_error"], "signal")
             with closing(sqlite3.connect(database)) as connection:

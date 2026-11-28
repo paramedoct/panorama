@@ -4,6 +4,8 @@ Requires=bluetooth.service
 After=local-fs.target hciuart.service bluetooth.service
 Requires=panorama-boot.service
 After=panorama-boot.service
+Wants=indicator.service
+After=indicator.service
 
 [Service]
 Type=notify

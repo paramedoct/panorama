@@ -1,5 +1,5 @@
 [Unit]
-Description=Wireless collector activity LED status indicator
+Description=Wi-Fi and Bluetooth collection status indicator
 After=local-fs.target
 StartLimitIntervalSec=0
 

@@ -9,7 +9,8 @@ from threading import Event
 from typing import NoReturn
 from unittest.mock import Mock, patch
 
-from radio.wlan.indicator import (
+from runtime import main
+from system.indicator import (
     Led,
     Monitor,
     Pattern,
@@ -17,8 +18,9 @@ from radio.wlan.indicator import (
     classify,
     indicate,
     sample,
+    sample_collectors,
 )
-from runtime import main
+from system.service import BT_SERVICE_NAME, WLAN_SERVICE_NAME
 
 
 class IndicatorTests(unittest.TestCase):
@@ -95,25 +97,75 @@ class IndicatorTests(unittest.TestCase):
             result = subprocess.CompletedProcess(
                 [], 0, "ActiveState=active\nInvocationID=current\nResult=success\n"
             )
-            with patch(
-                "radio.wlan.indicator.subprocess.run", return_value=result
-            ) as run:
+            with patch("system.indicator.subprocess.run", return_value=result) as run:
                 with self.assertRaises(OSError):
-                    sample(path, "boot")
+                    sample(WLAN_SERVICE_NAME, path, "boot")
                 path.write_text("invalid json")
                 with self.assertRaises(ValueError):
-                    sample(path, "boot")
+                    sample(WLAN_SERVICE_NAME, path, "boot")
                 path.write_text("[]")
-                self.assertEqual(sample(path, "boot"), "abnormal")
+                self.assertEqual(sample(WLAN_SERVICE_NAME, path, "boot"), "abnormal")
                 path.write_text(json.dumps(self.runtime))
                 with patch(
-                    "radio.wlan.indicator.time.monotonic_ns", return_value=1000000000
+                    "system.indicator.time.monotonic_ns", return_value=1000000000
                 ):
-                    self.assertEqual(sample(path, "boot"), "normal")
+                    self.assertEqual(sample(WLAN_SERVICE_NAME, path, "boot"), "normal")
                 self.assertEqual(run.call_args.kwargs["timeout"], 1)
                 result.stdout = "ActiveState=inactive\nResult=success\n"
                 path.unlink()
-                self.assertEqual(sample(path, "boot"), "default")
+                self.assertEqual(sample(WLAN_SERVICE_NAME, path, "boot"), "default")
+
+    def test_combined_health_uses_both_services_and_status_files(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("system.indicator.subprocess.run") as run,
+            patch("system.indicator.time.monotonic_ns", return_value=1_000_000_000),
+        ):
+            wlan_path = Path(directory) / "wlan.json"
+            bt_path = Path(directory) / "bt.json"
+            for wlan, bt, expected in (
+                ("normal", "normal", "normal"),
+                ("abnormal", "normal", "abnormal"),
+                ("normal", "abnormal", "abnormal"),
+                ("abnormal", "abnormal", "abnormal"),
+                ("default", "normal", "abnormal"),
+                ("normal", "default", "abnormal"),
+                ("default", "abnormal", "abnormal"),
+                ("abnormal", "default", "abnormal"),
+                ("default", "default", "default"),
+            ):
+                with self.subTest(wlan=wlan, bt=bt):
+                    results = []
+                    for unit, path, mode in (
+                        (WLAN_SERVICE_NAME, wlan_path, wlan),
+                        (BT_SERVICE_NAME, bt_path, bt),
+                    ):
+                        active_state = "inactive" if mode == "default" else "active"
+                        results.append(
+                            subprocess.CompletedProcess(
+                                [],
+                                0,
+                                f"ActiveState={active_state}\nResult=success\nInvocationID={unit}\n",
+                            )
+                        )
+                        if mode == "default":
+                            path.unlink(missing_ok=True)
+                        else:
+                            runtime = dict(
+                                self.runtime,
+                                invocation_id=unit,
+                                last_result_success=mode == "normal",
+                            )
+                            path.write_text(json.dumps(runtime))
+                    run.reset_mock()
+                    run.side_effect = results
+                    self.assertEqual(
+                        sample_collectors(wlan_path, bt_path, "boot"), expected
+                    )
+                    self.assertEqual(
+                        [call.args[0][2] for call in run.call_args_list],
+                        [WLAN_SERVICE_NAME, BT_SERVICE_NAME],
+                    )
 
     def test_monitor_expiry_and_query_failure(self) -> None:
         stop = Event()
@@ -126,7 +178,7 @@ class IndicatorTests(unittest.TestCase):
         monitor.snapshot = Snapshot("normal", 10)
         self.assertEqual(monitor.mode(12.0), "normal")
         self.assertEqual(monitor.mode(13), "abnormal")
-        with self.assertLogs("radio.wlan.indicator", level="WARNING"):
+        with self.assertLogs("system.indicator", level="WARNING"):
             monitor.poll(stop)
         self.assertEqual(monitor.mode(monitor.snapshot.sampled_at), "abnormal")
 
@@ -149,17 +201,17 @@ class IndicatorTests(unittest.TestCase):
         led.brightness.side_effect = OSError("read only")
         stop = Event()
         with (
-            patch("radio.wlan.indicator.Led.discover", return_value=led),
-            patch("radio.wlan.indicator.Monitor.poll"),
+            patch("system.indicator.Led.discover", return_value=led),
+            patch("system.indicator.Monitor.poll"),
             self.assertRaises(OSError),
         ):
-            indicate(Path("/missing"), stop)
+            indicate(Path("/missing-wlan"), Path("/missing-bt"), stop)
         led.restore.assert_called_once()
         self.assertTrue(stop.is_set())
 
     def test_unsupported_led_does_not_require_configuration(self) -> None:
         with (
-            patch("radio.wlan.indicator.Led.discover", return_value=None),
-            self.assertLogs("radio.wlan.indicator", level="WARNING"),
+            patch("system.indicator.Led.discover", return_value=None),
+            self.assertLogs("system.indicator", level="WARNING"),
         ):
             self.assertEqual(main(["indicate-status"]), 0)

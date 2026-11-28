@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -17,6 +18,7 @@ from system.runtime_status import RuntimeStatus
 
 _LOG = logging.getLogger(__name__)
 _INTERVAL_MS = 60_000
+_STALE_AFTER_S = 3 * (_INTERVAL_MS // 1_000)
 
 
 class BtCollector:
@@ -38,6 +40,10 @@ class BtCollector:
             "device": "hci0",
             "boot_id": boot.boot_id,
             "boot_number": boot.boot_number,
+            "invocation_id": os.environ.get("INVOCATION_ID"),
+            "last_result_success": None,
+            "last_result_elapsed_s": None,
+            "stale_after_s": _STALE_AFTER_S,
             "database_path": str(database_path),
             "running": False,
             "started_elapsed_s": self.clock.monotonic_ms() // 1_000,
@@ -118,6 +124,10 @@ class BtCollector:
                             channel.close()
                             scanner = None
                         scan_id = save_bt_scan(connection, scan)
+                        self.state["last_result_success"] = scan.status == "success"
+                        self.state["last_result_elapsed_s"] = (
+                            self.clock.monotonic_ms() // 1_000
+                        )
                         self.state["last_scan_id"] = scan_id
                         self.state["last_scan_elapsed_s"] = scan.finished_elapsed_s
                         self.state["last_scan_status"] = scan.status

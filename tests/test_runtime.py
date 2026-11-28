@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import runtime
-from config import BT_DATABASE_PATH, BT_STATUS_PATH
+from config import BT_DATABASE_PATH, BT_STATUS_PATH, WLAN_STATUS_PATH
 from model import ScanError
 from radio.wlan.config import WlanConfig
 from system.service import notify_ready
@@ -55,6 +55,29 @@ class RuntimeCommandTests(unittest.TestCase):
             self.assertEqual(collector.call_args.args[0], BT_DATABASE_PATH)
             self.assertEqual(collector.call_args.kwargs["status_path"], BT_STATUS_PATH)
             collector.return_value.run.assert_called_once_with(ready=notify_ready)
+
+    def test_indicator_selects_both_radio_status_files(self) -> None:
+        with patch("runtime.indicate") as indicate:
+            self.assertEqual(runtime.main(["indicate-status"]), 0)
+            self.assertEqual(
+                indicate.call_args.args[:2], (WLAN_STATUS_PATH, BT_STATUS_PATH)
+            )
+            self.assertEqual(
+                runtime.main(
+                    [
+                        "indicate-status",
+                        "--status-path",
+                        "custom-wlan.json",
+                        "--bt-status-path",
+                        "custom-bt.json",
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(
+                indicate.call_args.args[:2],
+                (Path("custom-wlan.json"), Path("custom-bt.json")),
+            )
 
     def test_collect_bt_reports_discovery_startup_failure(self) -> None:
         error = "cannot start hci0 discovery through BlueZ: adapter is not ready"

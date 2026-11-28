@@ -11,7 +11,7 @@ from typing import Literal
 
 from storage.boots import read_boot_id
 from system.runtime_status import read_runtime_status
-from system.service import WLAN_SERVICE_NAME
+from system.service import BT_SERVICE_NAME, WLAN_SERVICE_NAME
 
 _LOG = logging.getLogger(__name__)
 Mode = Literal["normal", "abnormal", "default"]
@@ -45,12 +45,12 @@ def classify(
     )
 
 
-def sample(status_path: Path, boot_id: str) -> Mode:
+def sample(unit: str, status_path: Path, boot_id: str) -> Mode:
     result = subprocess.run(
         [
             "systemctl",
             "show",
-            WLAN_SERVICE_NAME,
+            unit,
             "--no-pager",
             "--property=ActiveState,Result,InvocationID",
         ],
@@ -62,13 +62,22 @@ def sample(status_path: Path, boot_id: str) -> Mode:
     service = dict(
         line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
     )
-    # A stopped collector need not have a runtime status file.
-    if service.get("ActiveState") == "inactive" and service.get("Result") == "success":
-        return "default"
-    value = read_runtime_status(status_path)
-    if value is None:
-        return "abnormal"
-    return classify(service, value, boot_id, time.monotonic_ns() // 1_000_000_000)
+    runtime = (
+        read_runtime_status(status_path)
+        if service.get("ActiveState") == "active"
+        else None
+    )
+    return classify(
+        service, runtime or {}, boot_id, time.monotonic_ns() // 1_000_000_000
+    )
+
+
+def sample_collectors(
+    wlan_status_path: Path, bt_status_path: Path, boot_id: str
+) -> Mode:
+    wlan = sample(WLAN_SERVICE_NAME, wlan_status_path, boot_id)
+    bt = sample(BT_SERVICE_NAME, bt_status_path, boot_id)
+    return wlan if wlan == bt else "abnormal"
 
 
 @dataclass(frozen=True)
@@ -150,13 +159,15 @@ class Pattern:
         return (now - self.started) % period < 0.5
 
 
-def indicate(status_path: Path, stop: Event) -> None:
+def indicate(wlan_status_path: Path, bt_status_path: Path, stop: Event) -> None:
     led = Led.discover()
     if led is None:
         _LOG.warning("compatible ACT LED with actpwr support unavailable")
         return
     boot_id = read_boot_id()
-    monitor = Monitor(lambda: sample(status_path, boot_id))
+    monitor = Monitor(
+        lambda: sample_collectors(wlan_status_path, bt_status_path, boot_id)
+    )
     worker = Thread(target=monitor.poll, args=(stop,), daemon=True)
     pattern = Pattern()
     previous: bool | None = None
