@@ -12,13 +12,15 @@ from unittest.mock import patch
 
 import commands
 from bt.database import open_bt_database, save_bt_scan
-from config import AppConfig
+from bt.model import BleReport, BtScan, ClassicReport
 from heatmap import _render, open_heatmap, write_heatmap
-from model import BleReport, Boot, BtScan, ClassicReport, Observation
+from model import Boot
 from storage.boots import register_boot
 from storage.heatmap import read_signal_bins
 from tests.helpers import sample_scan
+from wlan.config import WlanConfig
 from wlan.database import Storage
+from wlan.model import Observation
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
 
@@ -239,11 +241,11 @@ class HeatmapTests(unittest.TestCase):
         self.assertFalse(self.bt.exists())
 
     def test_cli_renders_once_and_opens_or_sends(self) -> None:
-        config = AppConfig(database_path=self.wlan)
+        config = WlanConfig(database_path=self.wlan)
         for extra in ([], ["--send"]):
             with (
                 self.subTest(extra=extra),
-                patch.object(commands, "CONFIG", config),
+                patch.object(commands, "WLAN_CONFIG", config),
                 patch.object(commands, "BT_DATABASE_PATH", self.bt),
                 patch.object(commands, "BOOT_DATABASE_PATH", self.registry),
                 patch("commands.write_heatmap") as write,

@@ -5,8 +5,9 @@ from contextlib import closing
 from pathlib import Path
 from threading import Event
 
-from model import Boot, Observation, Scan
+from model import Boot
 from storage.sqlite import connect_readonly
+from wlan.model import Observation, Scan
 
 TEST_BOOT = Boot("test-boot", 1)
 

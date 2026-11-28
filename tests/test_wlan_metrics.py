@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from model import Observation
 from tests.helpers import sample_scan
 from tests.test_wlan_collector import simulated_collector
 from wlan.database import Storage
 from wlan.metrics import StorageMetrics, logical_size
+from wlan.model import Observation
 
 
 class StorageMetricsTests(unittest.TestCase):

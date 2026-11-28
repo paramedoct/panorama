@@ -9,20 +9,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from bt.database import open_bt_database, save_bt_scan
+from bt.model import BleReport, BtLocalName, BtScan, ClassicReport
 from commands import main
-from config import AppConfig
-from model import (
-    BleReport,
-    Boot,
-    BtLocalName,
-    BtScan,
-    ClassicReport,
-    Observation,
-    ScanStatus,
-)
+from model import Boot, ScanStatus
 from storage.history import ObservationCount, list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
+from wlan.config import WlanConfig
 from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
+from wlan.model import Observation
 
 
 class HistoryTests(unittest.TestCase):
@@ -188,7 +182,7 @@ class HistoryTests(unittest.TestCase):
                 )
             output = io.StringIO()
             with (
-                patch("commands.CONFIG", AppConfig(database_path=wlan)),
+                patch("commands.WLAN_CONFIG", WlanConfig(database_path=wlan)),
                 patch("commands.BT_DATABASE_PATH", bt),
                 patch("commands.read_boot_id", return_value=boot.boot_id),
                 redirect_stdout(output),
@@ -216,7 +210,7 @@ class HistoryTests(unittest.TestCase):
                     store.save(sample_scan(Observation("aa:bb:cc:dd:ee:ff", 2412, raw)))
             output = io.StringIO()
             with (
-                patch("commands.CONFIG", AppConfig(database_path=path)),
+                patch("commands.WLAN_CONFIG", WlanConfig(database_path=path)),
                 patch("commands.BT_DATABASE_PATH", path.with_name("bt.sqlite3")),
                 patch("commands.read_boot_id", return_value=TEST_BOOT.boot_id),
                 redirect_stdout(output),

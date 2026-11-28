@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import cast
 
 from bt.database import SCHEMA_VERSION as BT_SCHEMA_VERSION
-from config import AppConfig
 from model import format_elapsed
 from storage.history import summarize
 from system import service
@@ -107,9 +106,9 @@ def _print_status(payload: dict[str, object]) -> None:
     )
 
 
-def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
-    runtime = _read_runtime(config.database_path, status_path)
-    history = summarize(config.database_path, schema_versions=READABLE_SCHEMA_VERSIONS)
+def show_wlan_status(database_path: Path, status_path: Path, as_json: bool) -> int:
+    runtime = _read_runtime(database_path, status_path)
+    history = summarize(database_path, schema_versions=READABLE_SCHEMA_VERSIONS)
     service_state = service.service_status(service.WLAN_SERVICE_NAME)
     summary: dict[str, object] = {
         "service": service_state.get("ActiveState") or "unknown",
@@ -120,7 +119,7 @@ def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
         }
         if history.get("available") is True
         else None,
-        "storage": _storage_status(config.database_path),
+        "storage": _storage_status(database_path),
     }
     if as_json:
         print(json.dumps(summary, sort_keys=True))

@@ -56,9 +56,9 @@ def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
         interpreter = sys.executable
     runner = (
         "import sys; from pathlib import Path; import commands, runtime; "
-        "from config import AppConfig; "
-        "config = AppConfig(database_path=Path(sys.argv.pop(1))); "
-        "commands.CONFIG = runtime.CONFIG = config; "
+        "from wlan.config import WlanConfig; "
+        "config = WlanConfig(database_path=Path(sys.argv.pop(1))); "
+        "commands.WLAN_CONFIG = runtime.WLAN_CONFIG = config; "
         "runtime.BOOT_DATABASE_PATH = config.database_path.with_name('boots.sqlite3'); "
         "target = runtime if sys.argv[1] == 'collect' else commands; "
         "raise SystemExit(target.main())"

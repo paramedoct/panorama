@@ -12,12 +12,13 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from config import AppConfig
-from model import Observation, Scan, ScanError
+from model import ScanError
 from system.lifecycle import shutdown_signals
 from tests.helpers import TEST_BOOT, FakeClock
 from wlan.collector import Collector
+from wlan.config import WlanConfig
 from wlan.database import Storage
+from wlan.model import Observation, Scan
 
 
 class FakeScanner:
@@ -58,7 +59,7 @@ def simulated_collector(
         clock = FakeClock()
         scanner = FakeScanner(clock, durations, outcomes)
         collector = Collector(
-            AppConfig(database_path=root / "history.db"),
+            WlanConfig(database_path=root / "history.db"),
             scanner,
             root / "status.json",
             clock=clock,

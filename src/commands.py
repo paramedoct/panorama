@@ -12,7 +12,6 @@ from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
     BT_STATUS_PATH,
-    CONFIG,
     WLAN_STATUS_PATH,
 )
 from heatmap import open_heatmap, write_heatmap
@@ -20,7 +19,8 @@ from storage.backup import send_all_backup, send_backup, send_file
 from storage.boots import read_boot_id
 from storage.history import list_observation_counts
 from system.service import ServiceAction, control_services
-from system.status import show_bt_status, show_status
+from system.status import show_bt_status, show_wlan_status
+from wlan.config import WLAN_CONFIG
 
 _RADIOS = ("wlan", "bt")
 _SERVICE_COMMANDS: dict[ServiceAction, str] = {
@@ -110,7 +110,7 @@ def _observation_name(name: str | bytes) -> str:
 
 def _log_command(_: argparse.Namespace) -> int:
     rows = list_observation_counts(
-        CONFIG.database_path, BT_DATABASE_PATH, read_boot_id()
+        WLAN_CONFIG.database_path, BT_DATABASE_PATH, read_boot_id()
     )
     if not rows:
         print("No observations for the current boot.")
@@ -147,18 +147,20 @@ def _status_command(arguments: argparse.Namespace) -> int:
             arguments.status_path or BT_STATUS_PATH,
             arguments.json,
         )
-    return show_status(
-        CONFIG, arguments.status_path or WLAN_STATUS_PATH, arguments.json
+    return show_wlan_status(
+        WLAN_CONFIG.database_path,
+        arguments.status_path or WLAN_STATUS_PATH,
+        arguments.json,
     )
 
 
 def _backup_command(arguments: argparse.Namespace) -> int:
     if arguments.all:
         return send_all_backup(
-            CONFIG.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
+            WLAN_CONFIG.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
         )
     database_path = (
-        BT_DATABASE_PATH if arguments.radio == "bt" else CONFIG.database_path
+        BT_DATABASE_PATH if arguments.radio == "bt" else WLAN_CONFIG.database_path
     )
     return send_backup(database_path)
 
@@ -169,7 +171,7 @@ def _heatmap_command(
     output = arguments.output.absolute()
     try:
         write_heatmap(
-            CONFIG.database_path,
+            WLAN_CONFIG.database_path,
             BT_DATABASE_PATH,
             BOOT_DATABASE_PATH,
             output,

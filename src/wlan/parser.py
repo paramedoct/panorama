@@ -6,7 +6,8 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from model import Observation, ScanError
+from model import ScanError
+from wlan.model import Observation
 
 _LOG = logging.getLogger(__name__)
 

@@ -6,13 +6,14 @@ import sqlite3
 from pathlib import Path
 from threading import Event
 
-from config import AppConfig
-from model import Boot, Observation, Scan, ScanError, ScanStatus
+from model import Boot, ScanError, ScanStatus
 from system.json_file import write_json
 from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
+from wlan.config import WlanConfig
 from wlan.database import Storage
 from wlan.metrics import StorageMetrics
+from wlan.model import Observation, Scan
 from wlan.scanner import Scanner
 
 _LOG = logging.getLogger(__name__)
@@ -21,7 +22,7 @@ _LOG = logging.getLogger(__name__)
 class Collector:
     def __init__(
         self,
-        config: AppConfig,
+        config: WlanConfig,
         scanner: Scanner,
         status_path: Path,
         *,

@@ -12,9 +12,10 @@ from unittest.mock import MagicMock, patch
 
 from bt.collector import BtCollector
 from bt.database import open_bt_database, save_bt_scan
+from bt.model import BleReport, BluetoothReports, BtScan, ClassicReport
 from bt.scanner import BtScanner
 from config import BT_DATABASE_PATH
-from model import BleReport, BluetoothReports, BtScan, ClassicReport, ScanError
+from model import ScanError
 from tests.helpers import TEST_BOOT, FakeClock
 
 

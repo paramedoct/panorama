@@ -11,15 +11,15 @@ from dataclasses import replace
 from threading import Event
 
 from bt.adapter import discover_bluetooth
-from model import (
+from bt.model import (
     BleReport,
     BluetoothReports,
     BtLocalName,
     ClassicReport,
-    ScanError,
     bluetooth_name,
     bt_local_name,
 )
+from model import ScanError
 
 _HCI_CHANNEL_MONITOR = 2
 _HCI_DEV_NONE = 0xFFFF

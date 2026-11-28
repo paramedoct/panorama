@@ -10,6 +10,7 @@ from threading import Event
 from unittest.mock import MagicMock, patch
 
 from bt.database import open_bt_database, save_bt_scan
+from bt.model import BtLocalName, BtScan, bt_local_name
 from bt.scanner import (
     BtScanner,
     _bind_monitor_channel,
@@ -17,7 +18,7 @@ from bt.scanner import (
     open_bt_scanner,
     parse_advertising_reports,
 )
-from model import BtLocalName, BtScan, ScanError, bt_local_name
+from model import ScanError
 from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 

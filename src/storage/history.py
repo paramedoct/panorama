@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
-from model import BleAddressType, ble_address_type
+from bt.model import BleAddressType, ble_address_type
 from storage.sqlite import connect_readonly
 
 

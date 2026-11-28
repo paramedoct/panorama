@@ -11,9 +11,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import runtime
-from config import BT_DATABASE_PATH, BT_STATUS_PATH, AppConfig
+from config import BT_DATABASE_PATH, BT_STATUS_PATH
 from model import ScanError
 from system.service import notify_ready
+from wlan.config import WlanConfig
 
 
 class RuntimeCommandTests(unittest.TestCase):
@@ -95,7 +96,7 @@ class RuntimeCommandTests(unittest.TestCase):
 
     def test_interface_hooks_use_source_configuration(self) -> None:
         with (
-            patch.object(runtime, "CONFIG", AppConfig(device="wlan1")),
+            patch.object(runtime, "WLAN_CONFIG", WlanConfig(device="wlan1")),
             patch("runtime.prepare_interface") as prepare,
             patch("runtime.restore_interface") as restore,
         ):
@@ -107,7 +108,7 @@ class RuntimeCommandTests(unittest.TestCase):
     def test_collect_storage_failure_returns_nonzero(self) -> None:
         output = io.StringIO()
         with (
-            patch.object(runtime, "CONFIG", AppConfig()),
+            patch.object(runtime, "WLAN_CONFIG", WlanConfig()),
             patch("runtime.Collector") as collector,
             redirect_stderr(output),
         ):

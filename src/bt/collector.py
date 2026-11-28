@@ -8,8 +8,9 @@ from pathlib import Path
 from threading import Event
 
 from bt.database import open_bt_database, save_bt_scan
+from bt.model import BluetoothReports, BtScan
 from bt.scanner import BtScanner, open_bt_scanner
-from model import BluetoothReports, Boot, BtScan, ScanError, ScanStatus
+from model import Boot, ScanError, ScanStatus
 from system.json_file import write_json
 from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus

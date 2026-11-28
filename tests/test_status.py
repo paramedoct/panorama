@@ -12,13 +12,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import commands
-from config import AppConfig
-from model import Observation
 from storage.history import summarize
 from system.json_file import write_json
-from system.status import _format_bytes, _print_status, show_status
+from system.status import _format_bytes, _print_status, show_wlan_status
 from tests.helpers import sample_scan
+from wlan.config import WlanConfig
 from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
+from wlan.model import Observation
 
 
 class ReportingTests(unittest.TestCase):
@@ -84,9 +84,7 @@ class ReportingTests(unittest.TestCase):
                     ),
                     redirect_stdout(output),
                 ):
-                    result = show_status(
-                        AppConfig(database_path=database), status, as_json
-                    )
+                    result = show_wlan_status(database, status, as_json)
                 self.assertEqual(result, 0)
                 if as_json:
                     self.assertEqual(
@@ -106,7 +104,7 @@ class ReportingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "history.db"
-            config = AppConfig(database_path=path)
+            config = WlanConfig(database_path=path)
             status = root / "status.json"
             status.write_text(
                 json.dumps(
@@ -126,7 +124,7 @@ class ReportingTests(unittest.TestCase):
                 )
                 output = io.StringIO()
                 with (
-                    patch.object(commands, "CONFIG", config),
+                    patch.object(commands, "WLAN_CONFIG", config),
                     patch(
                         "system.service.service_status",
                         return_value={"ActiveState": "active"},
@@ -150,7 +148,7 @@ class ReportingTests(unittest.TestCase):
     def test_missing_or_invalid_status_does_not_create_database(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            config = AppConfig(database_path=root / "nested" / "missing.db")
+            database = root / "nested" / "missing.db"
             for content in (
                 None,
                 "invalid json",
@@ -168,11 +166,11 @@ class ReportingTests(unittest.TestCase):
                         return_value={"ActiveState": "inactive"},
                     ),
                 ):
-                    self.assertEqual(show_status(config, status, True), 0)
+                    self.assertEqual(show_wlan_status(database, status, True), 0)
                 payload = json.loads(output.getvalue())
                 self.assertIsNone(payload["last_scan"])
                 self.assertIsNone(payload["log"])
-            self.assertFalse(config.database_path.exists())
+            self.assertFalse(database.exists())
 
     def test_summary_supports_paths_with_uri_characters(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

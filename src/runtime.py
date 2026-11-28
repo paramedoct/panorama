@@ -15,7 +15,6 @@ from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
     BT_STATUS_PATH,
-    CONFIG,
     WLAN_STATUS_PATH,
 )
 from model import Boot
@@ -25,6 +24,7 @@ from system.lifecycle import SystemClock, shutdown_signals
 from system.runtime_status import RuntimeStatus
 from system.service import notify_ready
 from wlan.collector import Collector
+from wlan.config import WLAN_CONFIG
 from wlan.indicator import indicate
 from wlan.interface import prepare_interface, restore_interface
 from wlan.scanner import IwScanner
@@ -45,7 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     bt_collector.add_argument("--status-path", type=Path, default=BT_STATUS_PATH)
     bt_collector.set_defaults(handler=_collect_bt)
     subparsers.add_parser("prepare-interface").set_defaults(
-        handler=lambda _: prepare_interface(CONFIG.device)
+        handler=lambda _: prepare_interface(WLAN_CONFIG.device)
     )
     subparsers.add_parser("restore-interface").set_defaults(
         handler=lambda _: restore_interface()
@@ -69,8 +69,8 @@ def _collect_wlan(arguments: argparse.Namespace) -> None:
     with shutdown_signals(stop):
         boot = _register_current_boot()
         Collector(
-            CONFIG,
-            IwScanner(CONFIG.device),
+            WLAN_CONFIG,
+            IwScanner(WLAN_CONFIG.device),
             arguments.status_path,
             stop=stop,
             boot=boot,

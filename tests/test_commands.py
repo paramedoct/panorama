@@ -11,25 +11,26 @@ from unittest.mock import patch
 
 import commands
 from bt.database import open_bt_database, save_bt_scan
+from bt.model import BtScan
 from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
     BT_STATUS_PATH,
-    CONFIG,
     WLAN_STATUS_PATH,
-    AppConfig,
 )
-from model import BtScan
 from system import service
 from tests.helpers import TEST_BOOT
+from wlan.config import WLAN_CONFIG, WlanConfig
 
 
 class CommandTests(unittest.TestCase):
     def test_source_configuration_defaults(self) -> None:
-        self.assertEqual(CONFIG.device, "wlan0")
-        self.assertEqual(CONFIG.interval_s, 60)
-        self.assertEqual(CONFIG.timeout_s, 20)
-        self.assertEqual(CONFIG.database_path, Path("/var/lib/panorama/wlan.sqlite3"))
+        self.assertEqual(WLAN_CONFIG.device, "wlan0")
+        self.assertEqual(WLAN_CONFIG.interval_s, 60)
+        self.assertEqual(WLAN_CONFIG.timeout_s, 20)
+        self.assertEqual(
+            WLAN_CONFIG.database_path, Path("/var/lib/panorama/wlan.sqlite3")
+        )
         self.assertEqual(BT_DATABASE_PATH, Path("/var/lib/panorama/bt.sqlite3"))
         self.assertEqual(WLAN_STATUS_PATH, Path("/run/panorama/wlan-status.json"))
         self.assertEqual(BT_STATUS_PATH, Path("/run/panorama/bt-status.json"))
@@ -89,9 +90,11 @@ class CommandTests(unittest.TestCase):
             )
 
     def test_backup_uses_source_database_and_returns_transfer_status(self) -> None:
-        config = AppConfig(database_path=AppConfig().database_path.with_name("test.db"))
+        config = WlanConfig(
+            database_path=WlanConfig().database_path.with_name("test.db")
+        )
         with (
-            patch.object(commands, "CONFIG", config),
+            patch.object(commands, "WLAN_CONFIG", config),
             patch("commands.send_backup", return_value=7) as backup,
         ):
             self.assertEqual(commands.main(["backup"]), 7)
@@ -114,9 +117,9 @@ class CommandTests(unittest.TestCase):
     def test_all_backup_uses_all_source_databases_and_returns_transfer_status(
         self,
     ) -> None:
-        config = AppConfig(database_path=Path("/var/lib/panorama/test.db"))
+        config = WlanConfig(database_path=Path("/var/lib/panorama/test.db"))
         with (
-            patch.object(commands, "CONFIG", config),
+            patch.object(commands, "WLAN_CONFIG", config),
             patch("commands.send_all_backup", return_value=7) as backup,
         ):
             self.assertEqual(commands.main(["backup", "--all"]), 7)
@@ -133,7 +136,7 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(commands.main(["log"]), 0)
             history.assert_called_once_with(
-                CONFIG.database_path, BT_DATABASE_PATH, "kernel-boot"
+                WLAN_CONFIG.database_path, BT_DATABASE_PATH, "kernel-boot"
             )
         self.assertEqual(output.getvalue(), "No observations for the current boot.\n")
 
@@ -148,9 +151,11 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 2)
 
     def test_status_selects_wlan(self) -> None:
-        with patch("commands.show_status", return_value=0) as status:
+        with patch("commands.show_wlan_status", return_value=0) as status:
             self.assertEqual(commands.main(["status", "wlan"]), 0)
-            status.assert_called_once_with(CONFIG, WLAN_STATUS_PATH, False)
+            status.assert_called_once_with(
+                WLAN_CONFIG.database_path, WLAN_STATUS_PATH, False
+            )
 
     def test_status_selects_bt_service_and_runtime_file(self) -> None:
         output = io.StringIO()

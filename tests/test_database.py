@@ -8,11 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from bt.database import open_bt_database
-from model import Observation
 from storage.heatmap import read_signal_bins
 from storage.history import list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
 from wlan.database import READABLE_SCHEMA_VERSIONS, SCHEMA_VERSION, Storage
+from wlan.model import Observation
 
 
 class StorageTests(unittest.TestCase):

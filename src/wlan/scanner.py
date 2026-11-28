@@ -8,7 +8,8 @@ from contextlib import suppress
 from threading import Event
 from typing import Protocol
 
-from model import Observation, ScanError
+from model import ScanError
+from wlan.model import Observation
 from wlan.parser import parse_scan
 
 

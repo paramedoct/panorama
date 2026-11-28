@@ -6,7 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from bt.database import open_bt_database, save_bt_scan
-from model import BleReport, Boot, BtLocalName, BtScan, ClassicReport
+from bt.model import BleReport, BtLocalName, BtScan, ClassicReport
+from model import Boot
 from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 
