@@ -12,12 +12,12 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from collection.collector import Collector
 from config import AppConfig
 from model import Observation, Scan, ScanError
-from storage.database import Storage
 from system.lifecycle import shutdown_signals
 from tests.helpers import TEST_BOOT, FakeClock
+from wlan.collector import Collector
+from wlan.database import Storage
 
 
 class FakeScanner:
@@ -78,7 +78,7 @@ class RuntimeTests(unittest.TestCase):
                 if outcome == "success":
                     collector.run()
                 else:
-                    with self.assertLogs("collection.collector", level="WARNING"):
+                    with self.assertLogs("wlan.collector", level="WARNING"):
                         collector.run()
                 state = json.loads((root / "status.json").read_text())
                 self.assertEqual(state["invocation_id"], "current-run")
@@ -89,7 +89,7 @@ class RuntimeTests(unittest.TestCase):
     def test_successful_scan_does_not_log(self) -> None:
         with (
             simulated_collector([1], ["success"]) as (collector, _, _),
-            self.assertNoLogs("collection.collector", level="INFO"),
+            self.assertNoLogs("wlan.collector", level="INFO"),
         ):
             collector.run()
 
@@ -140,7 +140,7 @@ class RuntimeTests(unittest.TestCase):
         with simulated_collector(
             [1, 20, 1, 1], ["failed", "timeout", "success", "cancelled"]
         ) as (collector, scanner, root):
-            with self.assertLogs("collection.collector", level="WARNING"):
+            with self.assertLogs("wlan.collector", level="WARNING"):
                 collector.run()
             self.assertEqual(scanner.starts, [0, 60, 120, 180])
             with closing(sqlite3.connect(root / "history.db")) as connection:
@@ -165,7 +165,7 @@ class RuntimeTests(unittest.TestCase):
                     "BEGIN SELECT RAISE(ABORT, 'storage failure'); END"
                 )
             with (
-                self.assertLogs("collection.collector", level="ERROR"),
+                self.assertLogs("wlan.collector", level="ERROR"),
                 self.assertRaises(sqlite3.IntegrityError),
             ):
                 collector.run()
@@ -227,7 +227,7 @@ class RuntimeTests(unittest.TestCase):
 
             with (
                 patch.object(Storage, "save", new=save),
-                self.assertLogs("collection.collector", level="WARNING") as logs,
+                self.assertLogs("wlan.collector", level="WARNING") as logs,
             ):
                 collector.run()
             self.assertEqual(len(logs.records), 2)
@@ -281,7 +281,7 @@ class RuntimeTests(unittest.TestCase):
 
             with (
                 patch.object(Storage, "save", new=save),
-                self.assertLogs("collection.collector", level="WARNING"),
+                self.assertLogs("wlan.collector", level="WARNING"),
             ):
                 collector.run()
             self.assertEqual(scanner.starts, [0, 180])
@@ -311,7 +311,7 @@ class RuntimeTests(unittest.TestCase):
                     error.sqlite_errorcode = code
                 with (
                     patch.object(Storage, "save", side_effect=error),
-                    self.assertLogs("collection.collector", level="ERROR"),
+                    self.assertLogs("wlan.collector", level="ERROR"),
                     self.assertRaises(sqlite3.OperationalError) as raised,
                 ):
                     collector.run()
@@ -338,7 +338,7 @@ class RuntimeTests(unittest.TestCase):
                         "BEGIN SELECT RAISE(ABORT, 'storage failure'); END"
                     )
                 with (
-                    self.assertLogs("collection.collector", level="WARNING"),
+                    self.assertLogs("wlan.collector", level="WARNING"),
                     self.assertRaises(sqlite3.IntegrityError),
                 ):
                     collector.run()

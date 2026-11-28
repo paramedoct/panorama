@@ -9,8 +9,8 @@ from sqlite3 import Connection
 from typing import Literal
 
 from model import BleAddressType, ble_address_type
-from storage.database import REAL_SIGNAL_SCHEMA_VERSION, SCHEMA_VERSION
 from storage.sqlite import connect_readonly
+from wlan.database import REAL_SIGNAL_SCHEMA_VERSION, SCHEMA_VERSION
 
 
 @dataclass(frozen=True)

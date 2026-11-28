@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from bt.database import open_bt_database, save_bt_scan
 from commands import main
 from config import AppConfig
 from model import (
@@ -19,10 +20,9 @@ from model import (
     Observation,
     ScanStatus,
 )
-from storage.bt_database import open_bt_database, save_bt_scan
-from storage.database import Storage
 from storage.history import ObservationCount, list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
+from wlan.database import Storage
 
 
 class HistoryTests(unittest.TestCase):

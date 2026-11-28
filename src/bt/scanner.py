@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from threading import Event
 
+from bt.adapter import discover_bluetooth
 from model import (
     BleReport,
     BluetoothReports,
@@ -19,7 +20,6 @@ from model import (
     bluetooth_name,
     bt_local_name,
 )
-from system.bluetooth import discover_bluetooth
 
 _HCI_CHANNEL_MONITOR = 2
 _HCI_DEV_NONE = 0xFFFF

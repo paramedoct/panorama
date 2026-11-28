@@ -5,8 +5,8 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from bt.database import open_bt_database, save_bt_scan
 from model import BleReport, Boot, BtLocalName, BtScan, ClassicReport
-from storage.bt_database import open_bt_database, save_bt_scan
 from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 

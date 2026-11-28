@@ -7,12 +7,12 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
+from bt.database import open_bt_database
 from model import Observation
-from storage.bt_database import open_bt_database
-from storage.database import SCHEMA_VERSION, Storage
 from storage.heatmap import read_signal_bins
 from storage.history import list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
+from wlan.database import SCHEMA_VERSION, Storage
 
 
 class StorageTests(unittest.TestCase):

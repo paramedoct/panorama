@@ -5,9 +5,9 @@ import shutil
 from pathlib import Path
 from typing import cast
 
+from bt.database import SCHEMA_VERSION as BT_SCHEMA_VERSION
 from config import AppConfig
 from model import format_elapsed
-from storage.bt_database import SCHEMA_VERSION as BT_SCHEMA_VERSION
 from storage.history import summarize
 from system import service
 from system.runtime_status import read_runtime_status

@@ -10,12 +10,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from bt.database import open_bt_database, save_bt_scan
 from model import BtScan
 from storage.backup import send_all_backup, send_backup
 from storage.boots import register_boot
-from storage.bt_database import open_bt_database, save_bt_scan
-from storage.database import Storage
 from tests.helpers import sample_scan
+from wlan.database import Storage
 
 
 class BackupTests(unittest.TestCase):

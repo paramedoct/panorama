@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from system.bluetooth import (
+from bt.adapter import (
     discover_bluetooth,
     prepare_bt_adapter,
     restore_bt_adapter,
@@ -36,7 +36,7 @@ class BtAdapterControlTests(unittest.TestCase):
 
     def test_restore_original_power_after_stop(self) -> None:
         with patch(
-            "system.bluetooth.subprocess.run",
+            "bt.adapter.subprocess.run",
             side_effect=[_result("v b false"), _result(), _result()],
         ) as run:
             prepare_bt_adapter(self.state_path)
@@ -57,7 +57,7 @@ class BtAdapterControlTests(unittest.TestCase):
 
     def test_powered_adapter_stays_powered(self) -> None:
         with patch(
-            "system.bluetooth.subprocess.run", return_value=_result("v b true")
+            "bt.adapter.subprocess.run", return_value=_result("v b true")
         ) as run:
             prepare_bt_adapter(self.state_path)
             restore_bt_adapter(self.state_path)
@@ -71,7 +71,7 @@ class BtAdapterControlTests(unittest.TestCase):
         failure = _result(stderr="Error changing power")
         with (
             patch(
-                "system.bluetooth.subprocess.run",
+                "bt.adapter.subprocess.run",
                 side_effect=[
                     _result("v b false"),
                     failure,
@@ -80,7 +80,7 @@ class BtAdapterControlTests(unittest.TestCase):
                 ],
             ),
             patch(
-                "system.bluetooth.time.monotonic",
+                "bt.adapter.time.monotonic",
                 side_effect=[0, 0, 0, 0, 6, 0, 0, 6, 0, 0],
             ),
         ):
@@ -97,14 +97,14 @@ class BtAdapterControlTests(unittest.TestCase):
         self.state_path.write_text('{"powered": false}', encoding="utf-8")
         with (
             patch(
-                "system.bluetooth.subprocess.run",
+                "bt.adapter.subprocess.run",
                 side_effect=[
                     _result(stderr="Unknown object"),
                     _result(stderr="Busy"),
                     _result(),
                 ],
             ) as run,
-            patch("system.bluetooth.time.sleep"),
+            patch("bt.adapter.time.sleep"),
         ):
             restore_bt_adapter(self.state_path)
             self.assertEqual(run.call_count, 3)

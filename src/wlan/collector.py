@@ -6,14 +6,14 @@ import sqlite3
 from pathlib import Path
 from threading import Event
 
-from collection.scanner import Scanner
 from config import AppConfig
 from model import Boot, Observation, Scan, ScanError, ScanStatus
-from storage.database import Storage
-from storage.metrics import StorageMetrics
 from system.json_file import write_json
 from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
+from wlan.database import Storage
+from wlan.metrics import StorageMetrics
+from wlan.scanner import Scanner
 
 _LOG = logging.getLogger(__name__)
 

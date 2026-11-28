@@ -9,7 +9,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
 
-from collection.bt_scanner import (
+from bt.database import open_bt_database, save_bt_scan
+from bt.scanner import (
     BtScanner,
     _bind_monitor_channel,
     _inquiry_reports,
@@ -17,7 +18,6 @@ from collection.bt_scanner import (
     parse_advertising_reports,
 )
 from model import BtLocalName, BtScan, ScanError, bt_local_name
-from storage.bt_database import open_bt_database, save_bt_scan
 from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 
@@ -46,7 +46,7 @@ class BtScannerTests(unittest.TestCase):
 
     def test_monitor_channel_binding_uses_linux_sockaddr(self) -> None:
         self.sock.fileno.return_value = 42
-        with patch("collection.bt_scanner.ctypes.CDLL") as libc:
+        with patch("bt.scanner.ctypes.CDLL") as libc:
             bind = libc.return_value.bind
             bind.return_value = 0
             _bind_monitor_channel(self.sock)
@@ -96,15 +96,15 @@ class BtScannerTests(unittest.TestCase):
             _packet(0x07, b"\x00" + _ADDRESS + b"Classic Box".ljust(248, b"\0")),
         ]
         with (
-            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
-            patch("collection.bt_scanner._bind_monitor_channel"),
-            patch("collection.bt_scanner.discover_bluetooth") as discover,
+            patch("bt.scanner.socket.socket", return_value=self.sock),
+            patch("bt.scanner._bind_monitor_channel"),
+            patch("bt.scanner.discover_bluetooth") as discover,
             patch(
-                "collection.bt_scanner.time.monotonic",
+                "bt.scanner.time.monotonic",
                 side_effect=[0, 0, 1, 2, 30, 45, 60, 60, 75, 76, 120],
             ),
             patch(
-                "collection.bt_scanner.time.monotonic_ns",
+                "bt.scanner.time.monotonic_ns",
                 side_effect=[
                     1_500_000_000,
                     2_000_000_000,
@@ -239,9 +239,9 @@ class BtScannerTests(unittest.TestCase):
 
         self.sock.recv.side_effect = receive
         with (
-            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
-            patch("collection.bt_scanner._bind_monitor_channel"),
-            patch("collection.bt_scanner.discover_bluetooth") as discover,
+            patch("bt.scanner.socket.socket", return_value=self.sock),
+            patch("bt.scanner._bind_monitor_channel"),
+            patch("bt.scanner.discover_bluetooth") as discover,
             self.assertRaises(ScanError) as raised,
             open_bt_scanner(self.stop) as scanner,
         ):
@@ -253,9 +253,9 @@ class BtScannerTests(unittest.TestCase):
     def test_monitor_binding_failure_closes_socket(self) -> None:
         self.sock.__enter__.return_value = self.sock
         with (
-            patch("collection.bt_scanner.socket.socket", return_value=self.sock),
+            patch("bt.scanner.socket.socket", return_value=self.sock),
             patch(
-                "collection.bt_scanner._bind_monitor_channel",
+                "bt.scanner._bind_monitor_channel",
                 side_effect=OSError(errno.EPERM, "Operation not permitted"),
             ),
             self.assertRaises(PermissionError),

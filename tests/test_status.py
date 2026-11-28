@@ -14,11 +14,11 @@ from unittest.mock import patch
 import commands
 from config import AppConfig
 from model import Observation
-from storage.database import Storage
 from storage.history import summarize
 from system.json_file import write_json
 from system.status import _format_bytes, _print_status, show_status
 from tests.helpers import sample_scan
+from wlan.database import Storage
 
 
 class ReportingTests(unittest.TestCase):

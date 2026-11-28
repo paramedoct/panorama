@@ -11,14 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
+from bt.database import open_bt_database, save_bt_scan
 from config import AppConfig
 from heatmap import _render, open_heatmap, write_heatmap
 from model import BleReport, Boot, BtScan, ClassicReport, Observation
 from storage.boots import register_boot
-from storage.bt_database import open_bt_database, save_bt_scan
-from storage.database import Storage
 from storage.heatmap import read_signal_bins
 from tests.helpers import sample_scan
+from wlan.database import Storage
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
 

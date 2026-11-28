@@ -9,9 +9,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from model import Observation, Scan
-from storage.database import Storage
 from storage.history import summarize
 from tests.helpers import sample_scan
+from wlan.database import Storage
 
 
 def varied_scans() -> list[Scan]:

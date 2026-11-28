@@ -7,10 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from model import Observation
-from storage.database import Storage
-from storage.metrics import StorageMetrics, logical_size
 from tests.helpers import sample_scan
-from tests.test_collector import simulated_collector
+from tests.test_wlan_collector import simulated_collector
+from wlan.database import Storage
+from wlan.metrics import StorageMetrics, logical_size
 
 
 class StorageMetricsTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class StorageMetricsTests(unittest.TestCase):
             _,
             root,
         ):
-            with self.assertLogs("collection.collector", level="WARNING"):
+            with self.assertLogs("wlan.collector", level="WARNING"):
                 collector.run()
             runtime = json.loads((root / "status.json").read_text())
             self.assertEqual(runtime["storage_metrics"]["retained_observations"], 2)
@@ -75,7 +75,7 @@ class StorageMetricsTests(unittest.TestCase):
                 result: dict[str, object] = {}
                 for index in range(1, 11):
                     with patch(
-                        "storage.metrics.logical_size",
+                        "wlan.metrics.logical_size",
                         return_value=initial_bytes + index * 4096,
                     ):
                         result = metrics.record(
@@ -93,7 +93,7 @@ class StorageMetricsTests(unittest.TestCase):
                     float(str(result["growth_bytes_per_second"])), 40_960 / 600
                 )
                 self.assertEqual(result["measurement_seconds"], 600)
-                with patch("storage.metrics.logical_size", return_value=initial_bytes):
+                with patch("wlan.metrics.logical_size", return_value=initial_bytes):
                     result = metrics.record(
                         store.connection,
                         monotonic_ms=660_000,
@@ -110,7 +110,7 @@ class StorageMetricsTests(unittest.TestCase):
                     result["growth_unknown_reason"], "latest scan was not successful"
                 )
                 self.assertEqual(result["measurement_seconds"], 0)
-                with patch("storage.metrics.logical_size", return_value=initial_bytes):
+                with patch("wlan.metrics.logical_size", return_value=initial_bytes):
                     result = metrics.record(
                         store.connection,
                         monotonic_ms=1_000_000,

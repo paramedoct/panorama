@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
+from bt.database import open_bt_database, save_bt_scan
 from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
@@ -19,7 +20,6 @@ from config import (
     AppConfig,
 )
 from model import BtScan
-from storage.bt_database import open_bt_database, save_bt_scan
 from system import service
 from tests.helpers import TEST_BOOT
 

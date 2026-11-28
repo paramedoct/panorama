@@ -62,7 +62,7 @@ class RuntimeCommandTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch("runtime.notify_ready") as ready,
             patch(
-                "collection.bt_collector.open_bt_scanner",
+                "bt.collector.open_bt_scanner",
                 side_effect=ScanError(error),
             ),
             redirect_stderr(output),

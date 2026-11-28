@@ -10,11 +10,11 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
 
-from collection.bt_collector import BtCollector
-from collection.bt_scanner import BtScanner
+from bt.collector import BtCollector
+from bt.database import open_bt_database, save_bt_scan
+from bt.scanner import BtScanner
 from config import BT_DATABASE_PATH
 from model import BleReport, BluetoothReports, BtScan, ClassicReport, ScanError
-from storage.bt_database import open_bt_database, save_bt_scan
 from tests.helpers import TEST_BOOT, FakeClock
 
 
@@ -76,9 +76,9 @@ class BtCollectorTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch("collection.bt_collector.open_bt_scanner", open_scanner),
-            patch("collection.bt_collector.save_bt_scan", save),
-            self.assertLogs("collection.bt_collector", level="WARNING"),
+            patch("bt.collector.open_bt_scanner", open_scanner),
+            patch("bt.collector.save_bt_scan", save),
+            self.assertLogs("bt.collector", level="WARNING"),
         ):
             database = Path(directory) / BT_DATABASE_PATH.name
             status_path = Path(directory) / "bt-status.json"

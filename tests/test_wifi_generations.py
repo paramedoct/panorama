@@ -7,10 +7,10 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
-from collection.parser import parse_scan
-from storage.database import Storage
 from storage.sqlite import connect_readonly
 from tests.helpers import observation_history, sample_scan
+from wlan.database import Storage
+from wlan.parser import parse_scan
 
 
 class WifiGenerationTests(unittest.TestCase):
