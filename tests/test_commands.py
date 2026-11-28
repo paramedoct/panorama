@@ -39,11 +39,7 @@ class CommandTests(unittest.TestCase):
         help_text = commands._parser().format_help()
         for action in (
             "validate",
-            "start",
-            "stop",
             "restart",
-            "enable",
-            "disable",
             "collect",
             "prepare-interface",
             "restore-interface",
@@ -53,6 +49,44 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertNotIn(action, help_text)
         self.assertNotIn("--config", help_text)
+
+    def test_lifecycle_commands_control_all_panorama_services_in_one_call(self) -> None:
+        for action in ("start", "stop", "enable", "disable"):
+            with (
+                self.subTest(action=action),
+                patch("system.service.os.geteuid", return_value=0),
+                patch(
+                    "system.service.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 0),
+                ) as run,
+            ):
+                self.assertEqual(commands.main([action]), 0)
+                run.assert_called_once_with(
+                    [
+                        "systemctl",
+                        action,
+                        "panorama-wlan.service",
+                        "panorama-bt.service",
+                        "indicator.service",
+                        "panorama-boot.service",
+                    ],
+                    check=False,
+                )
+
+    def test_lifecycle_commands_use_sudo_for_non_root_and_preserve_failure(
+        self,
+    ) -> None:
+        with (
+            patch("system.service.os.geteuid", return_value=1000),
+            patch(
+                "system.service.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 4),
+            ) as run,
+        ):
+            self.assertEqual(commands.main(["start"]), 4)
+            self.assertEqual(
+                run.call_args.args[0][:4], ["sudo", "--", "systemctl", "start"]
+            )
 
     def test_backup_uses_source_database_and_returns_transfer_status(self) -> None:
         config = AppConfig(database_path=AppConfig().database_path.with_name("test.db"))

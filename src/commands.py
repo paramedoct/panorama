@@ -23,6 +23,7 @@ from storage.bt_history import (
     list_bluetooth_observations,
 )
 from storage.history import list_ssids
+from system.service import ServiceAction, control_services
 from system.status import show_bt_status, show_status
 
 _ADDRESS_TYPES = {
@@ -33,6 +34,12 @@ _ADDRESS_TYPES = {
 }
 _ADDRESS_TYPE_LABELS = {value: label for label, value in _ADDRESS_TYPES.items()}
 _RADIOS = ("wlan", "bt")
+_SERVICE_COMMANDS: dict[ServiceAction, str] = {
+    "start": "start all Panorama services",
+    "stop": "stop all Panorama services",
+    "enable": "enable all Panorama services at boot",
+    "disable": "disable automatic startup of all Panorama services",
+}
 
 
 def _bt_address(value: str) -> str:
@@ -56,6 +63,8 @@ def _ble_address_type(value: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="panorama")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    for action, help_text in _SERVICE_COMMANDS.items():
+        subparsers.add_parser(action, help=help_text, description=help_text)
     status = subparsers.add_parser("status", help="show service status")
     status.add_argument(
         "radio", choices=_RADIOS, nargs="?", help="collector to show (default: wlan)"
@@ -204,6 +213,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("log bt --address-type requires --address")
     try:
+        if arguments.command in _SERVICE_COMMANDS:
+            return control_services(arguments.command)
         config = CONFIG
         if arguments.command == "heatmap":
             output = arguments.output.absolute()

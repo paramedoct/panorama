@@ -3,9 +3,24 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+from typing import Literal
 
 WLAN_SERVICE_NAME = "panorama-wlan.service"
 BT_SERVICE_NAME = "panorama-bt.service"
+_MANAGED_UNITS = (
+    WLAN_SERVICE_NAME,
+    BT_SERVICE_NAME,
+    "indicator.service",
+    "panorama-boot.service",
+)
+ServiceAction = Literal["start", "stop", "enable", "disable"]
+
+
+def control_services(action: ServiceAction) -> int:
+    command = ["systemctl", action, *_MANAGED_UNITS]
+    if os.geteuid() != 0:
+        command = ["sudo", "--", *command]
+    return subprocess.run(command, check=False).returncode
 
 
 def notify_ready() -> None:

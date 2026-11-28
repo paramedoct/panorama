@@ -17,6 +17,11 @@ all:
 	  ''|/*) ;;
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
+	boot_unit="$$DESTDIR/etc/systemd/system/panorama-boot.service"
+	enable_boot=false
+	if [ -z "$$DESTDIR" ] && [ ! -e "$$boot_unit" ]; then
+	  enable_boot=true
+	fi
 	was_active=false
 	if systemctl is-active --quiet panorama-wlan.service; then
 	  was_active=true
@@ -48,9 +53,9 @@ all:
 	install -m 0644 "$(ROOT_DIR)/systemd/panorama-bt.service" \
 	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service"
 	install -m 0644 "$(ROOT_DIR)/systemd/panorama-boot.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-boot.service"
+	  "$$boot_unit"
 	systemctl daemon-reload
-	if [ -z "$$DESTDIR" ]; then
+	if [ "$$enable_boot" = true ]; then
 	  systemctl enable --now panorama-boot.service
 	fi
 	if [ "$$indicator_was_active" = true ]; then
