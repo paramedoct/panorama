@@ -8,8 +8,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from config import BT_DATABASE_PATH, BT_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
+from config import (
+    BOOT_DATABASE_PATH,
+    BT_DATABASE_PATH,
+    BT_STATUS_PATH,
+    CONFIG,
+    WLAN_STATUS_PATH,
+)
 from heatmap import open_heatmap, write_heatmap
+from model import format_elapsed
 from storage.backup import send_all_backup, send_backup, send_file
 from storage.bt_history import (
     list_bluetooth_devices,
@@ -77,8 +84,8 @@ def _parser() -> argparse.ArgumentParser:
         "wlan",
         help="show WLAN observation history",
         description=(
-            "List observed SSIDs with detection counts by scan and latest observation "
-            "time, newest first (UTC)."
+            "List observed SSIDs with detection counts, boot numbers, "
+            "and elapsed times."
         ),
     )
     bt = log.add_parser(
@@ -101,10 +108,10 @@ def _parser() -> argparse.ArgumentParser:
         "heatmap", help="render Wi-Fi, BLE and Classic observations as a PNG"
     )
     heatmap.add_argument(
-        "--minutes",
+        "--boots",
         type=int,
-        default=60,
-        help="history window in minutes (default: 60)",
+        default=10,
+        help="maximum number of recent boots to show (default: 10)",
     )
     heatmap.add_argument(
         "--output",
@@ -151,15 +158,16 @@ def _show_bt_observations(address: str, address_type: int | None) -> int:
         print("No Bluetooth observations found.")
         return 0
     print(
-        f"{'RECEIVED AT (UTC)':<32}  {'SCAN':>7}  {'TRANSPORT':<9}  {'TYPE':<15}  "
-        f"{'RSSI (dBm)':>10}  DATA (HEX)"
+        f"{'BOOT':>7}  {'ELAPSED':>10}  {'SCAN':>7}  {'TRANSPORT':<9}  "
+        f"{'TYPE':<15}  {'RSSI (dBm)':>10}  DATA (HEX)"
     )
     for observation in observations:
-        at = observation.received_at.isoformat(sep=" ", timespec="microseconds")
+        at = format_elapsed(observation.elapsed_s)
         transport, label = _bt_labels(observation.address_type)
         rssi = str(observation.rssi_dbm) if observation.rssi_dbm is not None else ""
         print(
-            f"{at:<32}  {observation.scan_id:>7}  {transport:<9}  {label:<15}  "
+            f"{observation.boot_number:>7}  {at:>10}  {observation.scan_id:>7}  "
+            f"{transport:<9}  {label:<15}  "
             f"{rssi:>10}  {observation.data.hex()}"
         )
     return 0
@@ -171,14 +179,15 @@ def _show_bluetooth() -> int:
         print("No Bluetooth devices observed.")
         return 0
     print(
-        f"{'RECEIVED AT (UTC)':<32}  {'SCANS':>7}  {'ADDRESS':<17}  "
+        f"{'BOOT':>7}  {'ELAPSED':>10}  {'SCANS':>7}  {'ADDRESS':<17}  "
         f"{'TRANSPORT':<9}  {'TYPE':<15}  NAME"
     )
     for device in devices:
-        at = device.received_at.isoformat(sep=" ", timespec="microseconds")
+        at = format_elapsed(device.elapsed_s)
         transport, label = _bt_labels(device.address_type)
         print(
-            f"{at:<32}  {device.scan_count:>7}  {device.address:<17}  "
+            f"{device.boot_number:>7}  {at:>10}  {device.scan_count:>7}  "
+            f"{device.address:<17}  "
             f"{transport:<9}  {label:<15}  {_printable(device.name)}"
         )
     return 0
@@ -202,9 +211,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 write_heatmap(
                     config.database_path,
                     BT_DATABASE_PATH,
+                    BOOT_DATABASE_PATH,
                     output,
-                    minutes=arguments.minutes,
-                    layout=config.database_layout,
+                    limit=arguments.boots,
                 )
             except ValueError as error:
                 parser.error(str(error))
@@ -215,14 +224,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "backup":
             if arguments.all:
-                return send_all_backup(
-                    config.database_path,
-                    BT_DATABASE_PATH,
-                    layout=config.database_layout,
-                )
+                return send_all_backup(config.database_path, BT_DATABASE_PATH)
             if arguments.radio == "bt":
                 return send_backup(BT_DATABASE_PATH)
-            return send_backup(config.database_path, layout=config.database_layout)
+            return send_backup(config.database_path)
         if arguments.command == "log":
             if arguments.radio == "bt":
                 if arguments.address is not None:
@@ -230,19 +235,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                         arguments.address, arguments.address_type
                     )
                 return _show_bluetooth()
-            rows = list_ssids(config.database_path, config.database_layout)
+            rows = list_ssids(config.database_path)
             if not rows:
                 print("No SSIDs observed.")
                 return 0
-            dates = [row.updated_at.isoformat(sep=" ") for row in rows]
-            width = max(len("UPDATED AT (UTC)"), *(len(date) for date in dates))
+            times = [format_elapsed(row.elapsed_s) for row in rows]
+            width = max(len("ELAPSED"), *(len(at) for at in times))
+            boot_width = max(len("BOOT"), *(len(str(row.boot_number)) for row in rows))
             count_width = max(
                 len("COUNT"), *(len(str(row.detection_count)) for row in rows)
             )
-            print(f"{'UPDATED AT (UTC)':<{width}}  {'COUNT':>{count_width}}  SSID")
-            for row, date in zip(rows, dates, strict=True):
+            print(
+                f"{'BOOT':>{boot_width}}  {'ELAPSED':>{width}}  "
+                f"{'COUNT':>{count_width}}  SSID"
+            )
+            for row, at in zip(rows, times, strict=True):
                 print(
-                    f"{date:<{width}}  {row.detection_count:>{count_width}}  "
+                    f"{row.boot_number:>{boot_width}}  {at:>{width}}  "
+                    f"{row.detection_count:>{count_width}}  "
                     f"{_ssid_label(row.ssid_bytes)}"
                 )
             return 0

@@ -9,7 +9,7 @@ from threading import Event
 
 from collection.bt_scanner import BtScanner, open_bt_scanner
 from collection.collector import Clock, SystemClock
-from model import BluetoothReports, BtScan, ScanError, ScanStatus
+from model import BluetoothReports, Boot, BtScan, ScanError, ScanStatus
 from storage.bt_database import open_bt_database, save_bt_scan
 from system.status import write_status
 
@@ -24,35 +24,39 @@ class BtCollector:
         stop: Event,
         *,
         status_path: Path,
+        boot: Boot,
         clock: Clock | None = None,
     ) -> None:
         self.database_path = database_path
         self.stop = stop
         self.status_path = status_path
+        self.boot = boot
         self.clock = clock if clock is not None else SystemClock()
         self.state: dict[str, object] = {
             "device": "hci0",
+            "boot_id": boot.boot_id,
+            "boot_number": boot.boot_number,
             "database_path": str(database_path),
             "running": False,
-            "started_at": self.clock.timestamp(),
+            "started_elapsed_s": self.clock.monotonic_ms() // 1_000,
             "last_error": None,
-            "last_error_at": None,
+            "last_error_elapsed_s": None,
             "last_scan_id": None,
-            "last_scan_at": None,
+            "last_scan_elapsed_s": None,
             "last_scan_status": None,
             "last_observation_count": None,
         }
 
     def _publish(self) -> None:
-        self.state["updated_at"] = self.clock.timestamp()
+        self.state["updated_elapsed_s"] = self.clock.monotonic_ms() // 1_000
         write_status(self.status_path, self.state)
 
     def _record_error(self, error: str) -> None:
         self.state["last_error"] = error
-        self.state["last_error_at"] = self.clock.timestamp()
+        self.state["last_error_elapsed_s"] = self.clock.monotonic_ms() // 1_000
 
     def _scan(self, scanner: BtScanner, deadline_ms: int) -> BtScan:
-        started_at = self.clock.timestamp()
+        started_elapsed_s = self.clock.monotonic_ms() // 1_000
         status: ScanStatus = "success"
         error = None
         reports = BluetoothReports()
@@ -66,8 +70,9 @@ class BtCollector:
         if error is not None and status != "cancelled":
             _LOG.warning("Bluetooth scan %s: %s", status, error)
         return BtScan(
-            started_at,
-            self.clock.timestamp(),
+            started_elapsed_s,
+            self.clock.monotonic_ms() // 1_000,
+            self.boot,
             status,
             error,
             reports.ble,
@@ -113,7 +118,7 @@ class BtCollector:
                         scan_id = save_bt_scan(connection, scan)
                         self.state.update(
                             last_scan_id=scan_id,
-                            last_scan_at=scan.finished_at,
+                            last_scan_elapsed_s=scan.finished_elapsed_s,
                             last_scan_status=scan.status,
                             last_observation_count=len(scan.reports)
                             + len(scan.classic_reports),

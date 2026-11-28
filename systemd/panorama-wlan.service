@@ -1,5 +1,5 @@
 [Unit]
-Description=Wireless access point time-series collector
+Description=Wireless access point survey collector
 After=local-fs.target NetworkManager.service
 Requires=panorama-boot.service
 After=panorama-boot.service

@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Literal
 
+from storage.boots import read_boot_id
 from system.service import WLAN_SERVICE_NAME
 
 _LOG = logging.getLogger(__name__)
@@ -20,13 +21,13 @@ def classify(
     service: Mapping[str, str],
     runtime: Mapping[str, object],
     boot_id: str,
-    now_ms: int,
+    now_s: int,
 ) -> Mode:
     if service.get("ActiveState") == "inactive" and service.get("Result") == "success":
         return "default"
     invocation = service.get("InvocationID")
-    age_limit = runtime.get("stale_after_ms")
-    completed = runtime.get("last_result_monotonic_ms")
+    age_limit = runtime.get("stale_after_s")
+    completed = runtime.get("last_result_elapsed_s")
     if (
         service.get("ActiveState") != "active"
         or not invocation
@@ -40,9 +41,7 @@ def classify(
         return "abnormal"
     assert isinstance(age_limit, int) and isinstance(completed, int)
     return (
-        "normal"
-        if age_limit > 0 and 0 <= now_ms - completed < age_limit
-        else "abnormal"
+        "normal" if age_limit > 0 and 0 <= now_s - completed < age_limit else "abnormal"
     )
 
 
@@ -69,7 +68,7 @@ def sample(status_path: Path, boot_id: str) -> Mode:
     value = json.loads(status_path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         return "abnormal"
-    return classify(service, value, boot_id, time.monotonic_ns() // 1_000_000)
+    return classify(service, value, boot_id, time.monotonic_ns() // 1_000_000_000)
 
 
 @dataclass(frozen=True)
@@ -156,7 +155,7 @@ def indicate(status_path: Path, stop: Event) -> None:
     if led is None:
         _LOG.warning("compatible ACT LED with actpwr support unavailable")
         return
-    boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    boot_id = read_boot_id()
     monitor = Monitor(lambda: sample(status_path, boot_id))
     worker = Thread(target=monitor.poll, args=(stop,), daemon=True)
     pattern = Pattern()

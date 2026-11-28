@@ -25,17 +25,15 @@ class IndicatorTests(unittest.TestCase):
             "boot_id": "boot",
             "running": True,
             "last_result_success": True,
-            "last_result_monotonic_ms": 1000,
-            "stale_after_ms": 180000,
+            "last_result_elapsed_s": 1,
+            "stale_after_s": 180,
         }
 
     def test_current_committed_success_and_expiry(self) -> None:
-        self.assertEqual(classify(self.service, self.runtime, "boot", 1000), "normal")
-        self.assertEqual(classify(self.service, self.runtime, "boot", 180999), "normal")
-        self.assertEqual(
-            classify(self.service, self.runtime, "boot", 181000), "abnormal"
-        )
-        self.assertEqual(classify(self.service, self.runtime, "boot", 999), "abnormal")
+        self.assertEqual(classify(self.service, self.runtime, "boot", 1), "normal")
+        self.assertEqual(classify(self.service, self.runtime, "boot", 180), "normal")
+        self.assertEqual(classify(self.service, self.runtime, "boot", 181), "abnormal")
+        self.assertEqual(classify(self.service, self.runtime, "boot", 0), "abnormal")
 
     def test_invalid_or_failed_results_never_show_normal(self) -> None:
         for key, value in (
@@ -44,29 +42,27 @@ class IndicatorTests(unittest.TestCase):
             ("running", False),
             ("last_result_success", False),
             ("last_result_success", None),
-            ("last_result_monotonic_ms", None),
-            ("last_result_monotonic_ms", True),
-            ("stale_after_ms", True),
-            ("stale_after_ms", 0),
+            ("last_result_elapsed_s", None),
+            ("last_result_elapsed_s", True),
+            ("stale_after_s", True),
+            ("stale_after_s", 0),
         ):
             with self.subTest(key=key, value=value):
                 runtime = dict(self.runtime, **{key: value})
-                self.assertEqual(
-                    classify(self.service, runtime, "boot", 1000), "abnormal"
-                )
+                self.assertEqual(classify(self.service, runtime, "boot", 1), "abnormal")
         for key in self.runtime:
             runtime = self.runtime.copy()
             del runtime[key]
-            self.assertEqual(classify(self.service, runtime, "boot", 1000), "abnormal")
+            self.assertEqual(classify(self.service, runtime, "boot", 1), "abnormal")
         for state in ("activating", "failed", "deactivating"):
             service = dict(self.service, ActiveState=state)
-            self.assertEqual(classify(service, self.runtime, "boot", 1000), "abnormal")
+            self.assertEqual(classify(service, self.runtime, "boot", 1), "abnormal")
 
     def test_stopped_service_restores_default_even_without_status(self) -> None:
         service = dict(self.service, ActiveState="inactive")
-        self.assertEqual(classify(service, {}, "boot", 1000), "default")
+        self.assertEqual(classify(service, {}, "boot", 1), "default")
         service["Result"] = "exit-code"
-        self.assertEqual(classify(service, self.runtime, "boot", 1000), "abnormal")
+        self.assertEqual(classify(service, self.runtime, "boot", 1), "abnormal")
 
     def test_exact_pattern_and_transition_without_reset_on_repeated_results(
         self,
@@ -118,7 +114,7 @@ class IndicatorTests(unittest.TestCase):
 
         monitor = Monitor(read)
         monitor.snapshot = Snapshot("normal", 10)
-        self.assertEqual(monitor.mode(12.999), "normal")
+        self.assertEqual(monitor.mode(12.0), "normal")
         self.assertEqual(monitor.mode(13), "abnormal")
         with self.assertLogs("system.indicator", level="WARNING"):
             monitor.poll(stop)

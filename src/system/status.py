@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import cast
 
 from config import AppConfig
+from model import format_elapsed
+from storage.bt_database import SCHEMA_VERSION as BT_SCHEMA_VERSION
 from storage.history import summarize
 from system import service
 
@@ -38,24 +40,11 @@ def existing_parent(path: Path) -> Path:
     return parent
 
 
-def _storage_status(config: AppConfig) -> dict[str, int]:
-    path = config.database_path
-    if config.database_layout == "monthly":
-        files = sorted(path.glob("*.db")) if path.is_dir() else []
-        files.extend(
-            sidecar
-            for database in list(files)
-            for sidecar in (Path(str(database) + "-wal"), Path(str(database) + "-shm"))
-        )
-        if path.is_dir() and (path / "manifest.json").exists():
-            files.append(path / "manifest.json")
-        parent = path if path.is_dir() else existing_parent(path)
-    else:
-        files = [path, Path(str(path) + "-wal"), Path(str(path) + "-shm")]
-        parent = existing_parent(path)
+def _storage_status(path: Path) -> dict[str, int]:
+    files = [path, Path(str(path) + "-wal"), Path(str(path) + "-shm")]
     return {
         "used_bytes": sum(file.stat().st_size for file in files if file.exists()),
-        "free_bytes": shutil.disk_usage(parent).free,
+        "free_bytes": shutil.disk_usage(existing_parent(path)).free,
     }
 
 
@@ -75,17 +64,29 @@ def _read_runtime(database_path: Path, status_path: Path) -> dict[str, object]:
 def _last_scan(
     history: dict[str, object], runtime: dict[str, object]
 ) -> dict[str, object] | None:
-    scan_id = history.get("last_scan_id")
-    if history.get("available") is not True or scan_id is None:
+    scan = history.get("last_scan")
+    if not isinstance(scan, dict):
         return None
     result: dict[str, object] = {
-        "at": history.get("last_scan_at"),
-        "status": history.get("last_scan_status"),
+        "boot_id": scan["boot_id"],
+        "boot_number": scan["boot_number"],
+        "elapsed_s": scan["elapsed_s"],
+        "status": scan["status"],
     }
     observations = runtime.get("last_observation_count")
-    if runtime.get("last_scan_id") == scan_id and type(observations) is int:
+    if (
+        runtime.get("last_scan_id") == scan["id"]
+        and runtime.get("boot_id") == scan["boot_id"]
+        and type(observations) is int
+    ):
         result["observations"] = observations
     return result
+
+
+def _scan_time(scan: dict[str, object]) -> str:
+    boot = scan["boot_number"]
+    elapsed = cast(int, scan["elapsed_s"])
+    return f"boot {boot}, {format_elapsed(elapsed)}"
 
 
 def _format_bytes(value: int) -> str:
@@ -111,7 +112,7 @@ def _print_status(payload: dict[str, object]) -> None:
             )
         else:
             result = "1 failed"
-        print(f"scan: {last_scan['at']}, {result}")
+        print(f"scan: {_scan_time(last_scan)}, {result}")
     else:
         print("scan: unavailable")
     log = payload["log"]
@@ -130,7 +131,7 @@ def _print_status(payload: dict[str, object]) -> None:
 
 def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
     runtime = _read_runtime(config.database_path, status_path)
-    history = summarize(config.database_path, config.database_layout)
+    history = summarize(config.database_path)
     service_state = service.service_status().get("ActiveState") or "unknown"
     summary: dict[str, object] = {
         "service": service_state,
@@ -141,7 +142,7 @@ def show_status(config: AppConfig, status_path: Path, as_json: bool) -> int:
         }
         if history.get("available") is True
         else None,
-        "storage": _storage_status(config),
+        "storage": _storage_status(config.database_path),
     }
     if as_json:
         print(json.dumps(summary, sort_keys=True))
@@ -154,14 +155,12 @@ def show_bt_status(database_path: Path, status_path: Path, as_json: bool) -> int
     runtime = _read_runtime(database_path, status_path)
     service_state = service.service_status(service.BT_SERVICE_NAME)
     active = service_state.get("ActiveState") or "unknown"
-    scan = None
-    if runtime.get("last_scan_id") is not None:
-        scan = {
-            "at": runtime.get("last_scan_at"),
-            "status": runtime.get("last_scan_status"),
-            "observations": runtime.get("last_observation_count"),
-        }
-    error = runtime.get("last_error")
+    history = summarize(database_path, schema_version=BT_SCHEMA_VERSION)
+    scan = _last_scan(history, runtime)
+    stored_error = history.get("last_error")
+    error = runtime.get("last_error") or (
+        stored_error["error"] if isinstance(stored_error, dict) else None
+    )
     if as_json:
         print(
             json.dumps(
@@ -174,10 +173,14 @@ def show_bt_status(database_path: Path, status_path: Path, as_json: bool) -> int
     print(f"service: {active}")
     if scan is None:
         print("scan: unavailable")
-    elif scan["status"] == "success":
-        print(f"scan: {scan['at']}, {scan['observations']} observations")
     else:
-        print(f"scan: {scan['at']}, {scan['status']}")
+        observations = scan.get("observations")
+        result = (
+            f"{observations} observations"
+            if type(observations) is int and scan["status"] == "success"
+            else scan["status"]
+        )
+        print(f"scan: {_scan_time(scan)}, {result}")
     if error:
         print(f"last error: {error}")
     return 0

@@ -11,13 +11,17 @@ from unittest.mock import patch
 
 import commands
 from config import (
+    BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
     BT_STATUS_PATH,
     CONFIG,
     WLAN_STATUS_PATH,
     AppConfig,
 )
+from model import BtScan
+from storage.bt_database import open_bt_database, save_bt_scan
 from system import service
+from tests.helpers import TEST_BOOT
 
 
 class CommandTests(unittest.TestCase):
@@ -29,7 +33,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(BT_DATABASE_PATH, Path("/var/lib/panorama/bt.sqlite3"))
         self.assertEqual(WLAN_STATUS_PATH, Path("/run/panorama/wlan-status.json"))
         self.assertEqual(BT_STATUS_PATH, Path("/run/panorama/bt-status.json"))
-        self.assertEqual(CONFIG.database_layout, "single")
+        self.assertEqual(BOOT_DATABASE_PATH, Path("/var/lib/panorama/boots.sqlite3"))
 
     def test_removed_actions_are_not_cli_commands(self) -> None:
         help_text = commands._parser().format_help()
@@ -57,10 +61,10 @@ class CommandTests(unittest.TestCase):
             patch("commands.send_backup", return_value=7) as backup,
         ):
             self.assertEqual(commands.main(["backup"]), 7)
-            backup.assert_called_once_with(config.database_path, layout="single")
+            backup.assert_called_once_with(config.database_path)
             backup.reset_mock()
             self.assertEqual(commands.main(["backup", "wlan"]), 7)
-            backup.assert_called_once_with(config.database_path, layout="single")
+            backup.assert_called_once_with(config.database_path)
             backup.reset_mock()
             self.assertEqual(commands.main(["backup", "bt"]), 7)
             backup.assert_called_once_with(BT_DATABASE_PATH)
@@ -76,18 +80,13 @@ class CommandTests(unittest.TestCase):
     def test_all_backup_uses_both_source_databases_and_returns_transfer_status(
         self,
     ) -> None:
-        config = AppConfig(
-            database_path=Path("/var/lib/panorama/monthly"),
-            database_layout="monthly",
-        )
+        config = AppConfig(database_path=Path("/var/lib/panorama/test.db"))
         with (
             patch.object(commands, "CONFIG", config),
             patch("commands.send_all_backup", return_value=7) as backup,
         ):
             self.assertEqual(commands.main(["backup", "--all"]), 7)
-            backup.assert_called_once_with(
-                config.database_path, BT_DATABASE_PATH, layout="monthly"
-            )
+            backup.assert_called_once_with(config.database_path, BT_DATABASE_PATH)
 
     def test_log_accepts_explicit_wlan_target(self) -> None:
         output = io.StringIO()
@@ -96,9 +95,7 @@ class CommandTests(unittest.TestCase):
             redirect_stdout(output),
         ):
             self.assertEqual(commands.main(["log", "wlan"]), 0)
-            history.assert_called_once_with(
-                CONFIG.database_path, CONFIG.database_layout
-            )
+            history.assert_called_once_with(CONFIG.database_path)
         self.assertEqual(output.getvalue(), "No SSIDs observed.\n")
 
     def test_log_rejects_separate_bluetooth_targets(self) -> None:
@@ -129,21 +126,30 @@ class CommandTests(unittest.TestCase):
             redirect_stdout(output),
         ):
             status = Path(directory) / "bt-status.json"
+            database = status.with_name("bt.sqlite3")
+            with open_bt_database(database) as connection:
+                scan_id = save_bt_scan(
+                    connection, BtScan(500, 600, TEST_BOOT, "success", None, ())
+                )
             status.write_text(
                 json.dumps(
                     {
-                        "database_path": str(BT_DATABASE_PATH),
-                        "last_scan_id": 3,
-                        "last_scan_at": "2026-11-27T04:10:00+00:00",
+                        "database_path": str(database),
+                        "boot_id": TEST_BOOT.boot_id,
+                        "last_scan_id": scan_id,
+                        "last_scan_elapsed_s": 600,
                         "last_scan_status": "success",
                         "last_observation_count": 0,
                     }
                 )
             )
-            self.assertEqual(
-                commands.main(["status", "bt", "--status-path", str(status), "--json"]),
-                0,
-            )
+            with patch.object(commands, "BT_DATABASE_PATH", database):
+                self.assertEqual(
+                    commands.main(
+                        ["status", "bt", "--status-path", str(status), "--json"]
+                    ),
+                    0,
+                )
         self.assertEqual(
             run.call_args.args[0][:3], ["systemctl", "show", "panorama-bt.service"]
         )
@@ -152,7 +158,9 @@ class CommandTests(unittest.TestCase):
             {
                 "service": "active",
                 "last_scan": {
-                    "at": "2026-11-27T04:10:00+00:00",
+                    "boot_id": TEST_BOOT.boot_id,
+                    "boot_number": 1,
+                    "elapsed_s": 600,
                     "status": "success",
                     "observations": 0,
                 },

@@ -5,7 +5,6 @@ import socket
 import struct
 import tempfile
 import unittest
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
@@ -20,6 +19,7 @@ from collection.bt_scanner import (
 from model import BtLocalName, BtScan, ScanError, bt_local_name
 from storage.bt_database import open_bt_database, save_bt_scan
 from storage.bt_history import list_bluetooth_devices
+from tests.helpers import TEST_BOOT
 
 _ADDRESS = bytes.fromhex("665544332211")
 
@@ -55,20 +55,20 @@ class BtScannerTests(unittest.TestCase):
             )
 
     def test_reports_have_reversed_addresses_and_signed_or_missing_rssi(self) -> None:
-        received_at = datetime.now(UTC)
+        received_elapsed_s = 42
         payload = b"\x02\x02" + _report(0, 0, b"abc", -87) + _report(4, 1, b"", 127)
-        public, random = parse_advertising_reports(payload, received_at)
+        public, random = parse_advertising_reports(payload, received_elapsed_s)
         self.assertEqual(public.address, "11:22:33:44:55:66")
         self.assertEqual((public.address_type, random.address_type), (0, 1))
         self.assertEqual((public.advertising_type, random.advertising_type), (0, 4))
-        self.assertEqual(public.received_at, received_at)
+        self.assertEqual(public.received_elapsed_s, received_elapsed_s)
         self.assertEqual(public.rssi_dbm, -87)
         self.assertIsNone(random.rssi_dbm)
         self.assertEqual(public.advertising_data, b"abc")
         self.assertEqual(random.advertising_data, b"")
         for malformed in (b"\x02", b"\x02\x00", payload[:-1], payload + b"\x00"):
             with self.subTest(malformed=malformed), self.assertRaises(ScanError):
-                parse_advertising_reports(malformed, received_at)
+                parse_advertising_reports(malformed, received_elapsed_s)
 
     def test_mixed_discovery_spans_windows_and_retains_names(
         self,
@@ -103,6 +103,18 @@ class BtScannerTests(unittest.TestCase):
                 "collection.bt_scanner.time.monotonic",
                 side_effect=[0, 0, 1, 2, 30, 45, 60, 60, 75, 76, 120],
             ),
+            patch(
+                "collection.bt_scanner.time.monotonic_ns",
+                side_effect=[
+                    1_500_000_000,
+                    2_000_000_000,
+                    3_500_000_000,
+                    31_500_000_000,
+                    46_500_000_000,
+                    75_000_000_001,
+                    76_000_000_000,
+                ],
+            ),
             open_bt_scanner(self.stop) as scanner,
         ):
             first = scanner.collect(60, self.stop)
@@ -128,19 +140,22 @@ class BtScannerTests(unittest.TestCase):
             (public.advertising_data, public.rssi_dbm), (b"\x02\x01\x06", -65)
         )
         self.assertEqual(next_public.rssi_dbm, -50)
+        self.assertEqual(classic.received_elapsed_s, 1)
+        self.assertEqual(public.received_elapsed_s, 46)
+        self.assertEqual(next_public.received_elapsed_s, 75)
         self.assertEqual(public.local_name, BtLocalName("Tag", complete=False))
         self.assertIsNone(random.local_name)
         self.assertEqual((random.address_type, random.rssi_dbm), (1, -50))
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "bt.sqlite3"
-            timestamp = public.received_at.isoformat()
             with open_bt_database(database) as connection:
-                for batch in (first, second):
+                for start, batch in ((0, first), (60, second)):
                     save_bt_scan(
                         connection,
                         BtScan(
-                            timestamp,
-                            timestamp,
+                            start,
+                            start + 60,
+                            TEST_BOOT,
                             "success",
                             None,
                             batch.ble,
@@ -160,7 +175,7 @@ class BtScannerTests(unittest.TestCase):
         prefix = b"\x1b\x00\x01" + _ADDRESS + bytes(4) + b"\xd4" + bytes(9)
         data = b"\x04\x09Tag"
         reports = parse_advertising_reports(
-            b"\x0d\x01" + prefix + bytes([len(data)]) + data, datetime.now(UTC)
+            b"\x0d\x01" + prefix + bytes([len(data)]) + data, 42
         )
         (report,) = reports
         self.assertEqual((report.address_type, report.advertising_type), (1, 4))
@@ -168,7 +183,7 @@ class BtScannerTests(unittest.TestCase):
         self.assertEqual(report.local_name, BtLocalName("Tag", complete=True))
 
     def test_inquiry_with_and_without_rssi(self) -> None:
-        received_at = datetime.now(UTC)
+        received_elapsed_s = 42
         for event, fields, expected in (
             (0x02, bytes(8), None),
             (0x22, bytes(7) + b"\xc4", -60),
@@ -176,7 +191,7 @@ class BtScannerTests(unittest.TestCase):
         ):
             with self.subTest(event=event, fields=fields):
                 payload = b"\x02" + _ADDRESS + fields + bytes(6) + fields
-                first, second = _inquiry_reports(event, payload, received_at)
+                first, second = _inquiry_reports(event, payload, received_elapsed_s)
                 self.assertEqual(first.address, "11:22:33:44:55:66")
                 self.assertEqual(second.address, "00:00:00:00:00:00")
                 self.assertEqual(

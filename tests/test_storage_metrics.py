@@ -40,15 +40,17 @@ class StorageMetricsTests(unittest.TestCase):
                     store.connection,
                     monotonic_ms=60_000,
                     observation_count=1,
-                    started_at=scan.started_at,
+                    boot_number=scan.boot.boot_number,
+                    started_elapsed_s=scan.started_elapsed_s,
                     scan_id=scan_id,
                     successful_scans=1,
                     failed_scans=0,
                     success=True,
                 )
                 self.assertEqual(result["retained_observations"], 2)
-                self.assertEqual(result["first_observation_at"], scan.started_at)
-                self.assertEqual(result["last_observation_at"], scan.started_at)
+                point = {"boot_number": 1, "elapsed_s": scan.started_elapsed_s}
+                self.assertEqual(result["first_observation"], point)
+                self.assertEqual(result["last_observation"], point)
                 self.assertFalse(any("count(" in sql.lower() for sql in statements))
                 self.assertIsNone(result["growth_bytes_per_second"])
 
@@ -80,7 +82,8 @@ class StorageMetricsTests(unittest.TestCase):
                             store.connection,
                             monotonic_ms=index * 60_000,
                             observation_count=1,
-                            started_at="2026-01-01T00:00:00+00:00",
+                            boot_number=1,
+                            started_elapsed_s=index * 60,
                             scan_id=index,
                             successful_scans=index,
                             failed_scans=0,
@@ -95,7 +98,8 @@ class StorageMetricsTests(unittest.TestCase):
                         store.connection,
                         monotonic_ms=660_000,
                         observation_count=0,
-                        started_at="2026-01-01T00:11:00+00:00",
+                        boot_number=1,
+                        started_elapsed_s=660,
                         scan_id=11,
                         successful_scans=10,
                         failed_scans=1,
@@ -111,7 +115,8 @@ class StorageMetricsTests(unittest.TestCase):
                         store.connection,
                         monotonic_ms=1_000_000,
                         observation_count=1,
-                        started_at="2026-01-01T00:16:40+00:00",
+                        boot_number=1,
+                        started_elapsed_s=1000,
                         scan_id=12,
                         successful_scans=11,
                         failed_scans=1,

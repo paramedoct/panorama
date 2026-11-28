@@ -59,6 +59,7 @@ def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
         "from config import AppConfig; "
         "config = AppConfig(database_path=Path(sys.argv.pop(1))); "
         "commands.CONFIG = runtime.CONFIG = config; "
+        "runtime.BOOT_DATABASE_PATH = config.database_path.with_name('boots.sqlite3'); "
         "target = runtime if sys.argv[1] == 'collect' else commands; "
         "raise SystemExit(target.main())"
     )
@@ -110,6 +111,7 @@ OUTPUT
                     self.assertFalse(state["running"])
                     self.assertEqual(state["successful_scans"], 1)
                     self.assertEqual(state["last_scan_id"], expected)
+                    self.assertEqual(state["boot_number"], 1)
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -120,6 +122,10 @@ OUTPUT
                     "wifi_generation FROM observation ORDER BY scan_id"
                 ).fetchall()
                 self.assertEqual(rows, [(b"\xff\x00hidden", -45.75, "[4, 6]", 6)] * 2)
+                self.assertEqual(
+                    connection.execute("SELECT boot_number FROM boot").fetchall(),
+                    [(1,)],
+                )
                 self.assertEqual(
                     connection.execute("PRAGMA integrity_check").fetchone()[0], "ok"
                 )

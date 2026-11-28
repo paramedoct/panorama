@@ -8,7 +8,6 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
 from threading import Event
 
 from model import (
@@ -71,10 +70,10 @@ def _rssi(raw: bytes) -> int | None:
 
 
 def parse_advertising_reports(
-    payload: bytes, received_at: datetime
+    payload: bytes, received_elapsed_s: int
 ) -> tuple[BleReport, ...]:
     if payload.startswith(bytes([_LE_EXTENDED_ADVERTISING_REPORT])):
-        return _legacy_reports_from_extended(payload, received_at)
+        return _legacy_reports_from_extended(payload, received_elapsed_s)
     if not payload.startswith(bytes([_LE_ADVERTISING_REPORT])):
         return ()
     if len(payload) < 2 or not 1 <= payload[1] <= 25:
@@ -92,7 +91,7 @@ def parse_advertising_reports(
             BleReport(
                 address_type=payload[offset + 1],
                 address=_address(payload[offset + 2 : offset + 8]),
-                received_at=received_at,
+                received_elapsed_s=received_elapsed_s,
                 advertising_type=payload[offset],
                 rssi_dbm=_rssi(payload[data_end : data_end + 1]),
                 advertising_data=advertising_data,
@@ -106,7 +105,7 @@ def parse_advertising_reports(
 
 
 def _legacy_reports_from_extended(
-    payload: bytes, received_at: datetime
+    payload: bytes, received_elapsed_s: int
 ) -> tuple[BleReport, ...]:
     # A newer controller can deliver legacy PDUs in Extended Advertising Reports.
     if len(payload) < 2:
@@ -128,7 +127,7 @@ def _legacy_reports_from_extended(
                 BleReport(
                     payload[offset + 2],
                     _address(payload[offset + 3 : offset + 9]),
-                    received_at,
+                    received_elapsed_s,
                     kind,
                     _rssi(payload[offset + 13 : offset + 14]),
                     data,
@@ -142,7 +141,7 @@ def _legacy_reports_from_extended(
 
 
 def _inquiry_reports(
-    kind: int, payload: bytes, received_at: datetime
+    kind: int, payload: bytes, received_elapsed_s: int
 ) -> tuple[ClassicReport, ...]:
     if not payload or not payload[0]:
         raise ScanError("invalid Classic inquiry response count")
@@ -152,7 +151,10 @@ def _inquiry_reports(
             raise ScanError("malformed Classic extended inquiry response")
         return (
             ClassicReport(
-                _address(payload[1:7]), received_at, _rssi(payload[14:15]), payload[15:]
+                _address(payload[1:7]),
+                received_elapsed_s,
+                _rssi(payload[14:15]),
+                payload[15:],
             ),
         )
     size, remainder = divmod(len(payload) - 1, count)
@@ -162,7 +164,7 @@ def _inquiry_reports(
     return tuple(
         ClassicReport(
             _address(payload[offset : offset + 6]),
-            received_at,
+            received_elapsed_s,
             _rssi(payload[offset + size - 1 : offset + size])
             if kind == _INQUIRY_WITH_RSSI
             else None,
@@ -218,13 +220,13 @@ class BtScanner:
             packet = self._receive(remaining)
             if packet is None:
                 continue
-            received_at = datetime.now(UTC)
+            received_elapsed_s = time.monotonic_ns() // 1_000_000_000
             event = _event(packet)
             if event is None:
                 continue
             kind, payload = event
             if kind == _LE_META_EVENT:
-                for report in parse_advertising_reports(payload, received_at):
+                for report in parse_advertising_reports(payload, received_elapsed_s):
                     identity = (report.address_type, report.address)
                     previous = latest.get(identity)
                     previous_name = previous.local_name if previous else None
@@ -239,7 +241,7 @@ class BtScanner:
                 _INQUIRY_WITH_RSSI,
                 _EXTENDED_INQUIRY_RESULT,
             ):
-                for item in _inquiry_reports(kind, payload, received_at):
+                for item in _inquiry_reports(kind, payload, received_elapsed_s):
                     name = bt_local_name(item.inquiry_data)
                     previous_name = classic_names.get(item.address)
                     if name is not None and (

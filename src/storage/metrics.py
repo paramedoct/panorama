@@ -51,13 +51,17 @@ class StorageMetrics:
         self.samples.append(Sample(monotonic_ms, logical_size(connection), 0, 0))
 
     @staticmethod
-    def _timestamp(connection: sqlite3.Connection, scan_id: int | None) -> str | None:
+    def _timestamp(
+        connection: sqlite3.Connection, scan_id: int | None
+    ) -> dict[str, int] | None:
         if scan_id is None:
             return None
         row = connection.execute(
-            "SELECT started_at FROM scan WHERE id = ?", (scan_id,)
+            "SELECT b.boot_number, s.started_elapsed_s FROM scan AS s "
+            "JOIN boot AS b ON b.boot_id = s.boot_id WHERE s.id = ?",
+            (scan_id,),
         ).fetchone()
-        return str(row[0])
+        return {"boot_number": int(row[0]), "elapsed_s": int(row[1])}
 
     def record(
         self,
@@ -65,7 +69,8 @@ class StorageMetrics:
         *,
         monotonic_ms: int,
         observation_count: int,
-        started_at: str,
+        boot_number: int,
+        started_elapsed_s: int,
         scan_id: int,
         successful_scans: int,
         failed_scans: int,
@@ -73,9 +78,9 @@ class StorageMetrics:
     ) -> dict[str, object]:
         self.observations += observation_count
         if observation_count:
+            self.last_at = {"boot_number": boot_number, "elapsed_s": started_elapsed_s}
             if self.first_at is None:
-                self.first_at = started_at
-            self.last_at = started_at
+                self.first_at = self.last_at
         current = Sample(
             monotonic_ms, logical_size(connection), successful_scans, failed_scans
         )
@@ -110,10 +115,10 @@ class StorageMetrics:
             "database_identity": self.identity,
             "last_scan_id": scan_id,
             "retained_observations": self.observations,
-            "first_observation_at": self.first_at,
-            "last_observation_at": self.last_at,
+            "first_observation": self.first_at,
+            "last_observation": self.last_at,
             "logical_database_bytes": current.logical_bytes,
-            "measurement_seconds": elapsed / 1000,
+            "measurement_seconds": elapsed // 1_000,
             "measurement_growth_bytes": growth,
             "measurement_successful_scans": successes,
             "measurement_failed_scans": failures,

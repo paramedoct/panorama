@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from storage.database import Layout
-
 STATE_DIRECTORY = Path("/var/lib/panorama")
 RUNTIME_DIRECTORY = Path("/run/panorama")
 BOOT_DATABASE_PATH = STATE_DIRECTORY / "boots.sqlite3"
@@ -20,7 +18,6 @@ class AppConfig:
     interval_s: int = 60
     timeout_s: int = 20
     database_path: Path = WLAN_DATABASE_PATH
-    database_layout: Layout = "single"
 
 
 CONFIG = AppConfig()

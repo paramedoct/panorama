@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 import io
-import sqlite3
 import tempfile
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
-from datetime import UTC, datetime
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from model import BleReport, BtLocalName, BtScan, ClassicReport
+from model import BleReport, Boot, BtLocalName, BtScan, ClassicReport
 from storage.bt_database import open_bt_database, save_bt_scan
+from tests.helpers import TEST_BOOT
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
 
@@ -24,12 +23,18 @@ class BtHistoryTests(unittest.TestCase):
 
     def _seed(self) -> None:
         with open_bt_database(self.database) as connection:
-            older = datetime(2026, 1, 1, tzinfo=UTC)
-            recent = datetime(2026, 1, 2, tzinfo=UTC)
-            newest = datetime(2026, 1, 3, tzinfo=UTC)
-            for date, reports in (
-                (older, (BleReport(0, _ADDRESS, older, 0, -60, b"\x04\x09Old"),)),
+            older = 3600
+            recent = 2
+            newest = 3
+            second = Boot("second", 2)
+            for boot, at, reports in (
                 (
+                    TEST_BOOT,
+                    older,
+                    (BleReport(0, _ADDRESS, older, 0, -60, b"\x04\x09Old"),),
+                ),
+                (
+                    second,
                     recent,
                     (
                         BleReport(
@@ -39,6 +44,7 @@ class BtHistoryTests(unittest.TestCase):
                     ),
                 ),
                 (
+                    second,
                     newest,
                     (
                         BleReport(
@@ -49,9 +55,7 @@ class BtHistoryTests(unittest.TestCase):
             ):
                 save_bt_scan(
                     connection,
-                    BtScan(
-                        date.isoformat(), date.isoformat(), "success", None, reports
-                    ),
+                    BtScan(at, at, boot, "success", None, reports),
                 )
 
     def _log(self, *arguments: str) -> str:
@@ -64,13 +68,14 @@ class BtHistoryTests(unittest.TestCase):
         self,
     ) -> None:
         self._seed()
-        at = datetime(2026, 1, 4, tzinfo=UTC)
+        at = 4
         with open_bt_database(self.database) as connection:
             save_bt_scan(
                 connection,
                 BtScan(
-                    at.isoformat(),
-                    at.isoformat(),
+                    at,
+                    at,
+                    Boot("second", 2),
                     "success",
                     None,
                     (),
@@ -102,7 +107,7 @@ class BtHistoryTests(unittest.TestCase):
     ) -> None:
         self._seed()
         _, first, second, third = self._log().splitlines()
-        self.assertIn("2026-01-03", first)
+        self.assertEqual(first.split()[:2], ["2", "00:00:03"])
         self.assertEqual(
             first.split()[2:], ["1", "11:22:33:44:55:66", "ble", "public", "Tag"]
         )
@@ -114,7 +119,8 @@ class BtHistoryTests(unittest.TestCase):
         _, first, second = self._log(
             "--address", _ADDRESS.lower(), "--address-type", "public"
         ).splitlines()
-        self.assertIn("2026-01-02", first)
+        self.assertEqual(first.split()[:2], ["2", "00:00:02"])
+        self.assertEqual(second.split()[:2], ["1", "01:00:00"])
         self.assertEqual(
             first.split()[2:], ["2", "ble", "public", "-43", "0208410609416c706861"]
         )
@@ -126,7 +132,7 @@ class BtHistoryTests(unittest.TestCase):
     def test_name_from_earlier_packet_survives_later_unnamed_and_shortened_reports(
         self,
     ) -> None:
-        at = datetime(2026, 1, 1, tzinfo=UTC)
+        at = 1
         report = BleReport(
             0, _ADDRESS, at, 0, -48, b"\x02\x01\x06", BtLocalName("Tag", complete=True)
         )
@@ -138,9 +144,7 @@ class BtHistoryTests(unittest.TestCase):
             ):
                 save_bt_scan(
                     connection,
-                    BtScan(
-                        at.isoformat(), at.isoformat(), "success", None, (observed,)
-                    ),
+                    BtScan(at, at, TEST_BOOT, "success", None, (observed,)),
                 )
         self.assertEqual(
             self._log().splitlines()[1].split()[2:],
@@ -149,39 +153,6 @@ class BtHistoryTests(unittest.TestCase):
         self.assertIn(
             "020106", self._log("--address", _ADDRESS, "--address-type", "public")
         )
-
-    def test_legacy_database_recovers_previous_name_before_and_after_upgrade(
-        self,
-    ) -> None:
-        self._seed()
-        at = datetime(2026, 1, 4, tzinfo=UTC)
-        report = BleReport(0, _ADDRESS, at, 0, -48, b"")
-        with open_bt_database(self.database) as connection:
-            save_bt_scan(
-                connection,
-                BtScan(at.isoformat(), at.isoformat(), "success", None, (report,)),
-            )
-        with closing(sqlite3.connect(self.database)) as connection:
-            connection.execute("DROP TABLE advertised_name")
-            connection.execute("DROP TABLE classic_observation")
-            connection.execute("DROP TABLE classic_name")
-            connection.execute("PRAGMA user_version = 0")
-        before = self._log()
-        self.assertEqual(
-            before.splitlines()[1].split()[2:],
-            ["3", _ADDRESS, "ble", "public", "Alpha"],
-        )
-        details_before = self._log("--address", _ADDRESS)
-        self.assertIn("0208410609416c706861", details_before)
-        with open_bt_database(self.database) as connection:
-            self.assertEqual(
-                connection.execute(
-                    "SELECT name FROM advertised_name WHERE address = ?", (_ADDRESS,)
-                ).fetchall(),
-                [("Alpha",)],
-            )
-        self.assertEqual(self._log(), before)
-        self.assertEqual(self._log("--address", _ADDRESS), details_before)
 
     def test_address_type_requires_a_valid_address(self) -> None:
         for options, error in (

@@ -8,8 +8,6 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
@@ -17,7 +15,8 @@ from unittest.mock import patch
 from collection.collector import Collector, shutdown_signals
 from config import AppConfig
 from model import Observation, Scan, ScanError
-from storage.database import Layout, Storage
+from storage.database import Storage
+from tests.helpers import TEST_BOOT
 
 
 class FakeClock:
@@ -26,11 +25,6 @@ class FakeClock:
 
     def monotonic_ms(self) -> int:
         return self.now
-
-    def timestamp(self) -> str:
-        return (
-            datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=self.now / 1e3)
-        ).isoformat()
 
     def wait(self, stop: Event, seconds: float) -> None:
         self.now += round(seconds * 1e3)
@@ -78,7 +72,7 @@ def simulated_collector(
             scanner,
             root / "status.json",
             clock=clock,
-            boot_id="test-boot",
+            boot=TEST_BOOT,
         )
         yield collector, scanner, root
 
@@ -99,8 +93,8 @@ class RuntimeTests(unittest.TestCase):
                 state = json.loads((root / "status.json").read_text())
                 self.assertEqual(state["invocation_id"], "current-run")
                 self.assertEqual(state["last_result_success"], outcome == "success")
-                self.assertEqual(state["last_result_monotonic_ms"], 1000)
-                self.assertEqual(state["stale_after_ms"], 180000)
+                self.assertEqual(state["last_result_elapsed_s"], 1)
+                self.assertEqual(state["stale_after_s"], 180)
 
     def test_successful_scan_does_not_log(self) -> None:
         with (
@@ -121,22 +115,35 @@ class RuntimeTests(unittest.TestCase):
             with closing(sqlite3.connect(root / "history.db")) as connection:
                 self.assertEqual(
                     connection.execute(
-                        "SELECT started_monotonic_ms, finished_monotonic_ms "
+                        "SELECT started_elapsed_s, finished_elapsed_s "
                         "FROM scan ORDER BY id"
                     ).fetchall(),
-                    [(0, 5000), (60000, 190000), (240000, 242000)],
+                    [(0, 5), (60, 190), (240, 242)],
                 )
             state = json.loads((root / "status.json").read_text())
             self.assertEqual(state["skipped_periods"], 2)
             self.assertEqual(state["successful_scans"], 3)
             self.assertFalse(state["running"])
-            self.assertIsNotNone(state["last_commit_at"])
+            self.assertIsNotNone(state["last_commit_elapsed_s"])
             with closing(sqlite3.connect(root / "history.db")) as connection:
                 self.assertEqual(
                     connection.execute("SELECT count(*) FROM observation").fetchone()[
                         0
                     ],
                     3,
+                )
+
+    def test_persisted_times_use_whole_monotonic_seconds(self) -> None:
+        with simulated_collector([1], ["success"]) as (collector, scanner, root):
+            scanner.clock.now = 1_999
+            with patch("time.time", side_effect=AssertionError("wall clock read")):
+                collector.run()
+            with closing(sqlite3.connect(root / "history.db")) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT started_elapsed_s, finished_elapsed_s FROM scan"
+                    ).fetchall(),
+                    [(1, 2)],
                 )
 
     def test_failure_timeout_recovery_and_cancelled_result(self) -> None:
@@ -175,12 +182,12 @@ class RuntimeTests(unittest.TestCase):
             state = json.loads((root / "status.json").read_text())
             self.assertFalse(state["running"])
             self.assertIn("storage failure", state["last_error"])
-            self.assertIsNotNone(state["last_scan_at"])
+            self.assertIsNotNone(state["last_scan_elapsed_s"])
             self.assertEqual(state["last_scan_status"], "success")
-            self.assertIsNone(state["last_commit_at"])
+            self.assertIsNone(state["last_commit_elapsed_s"])
             self.assertIsNone(state["last_scan_id"])
             self.assertIsNone(state["last_result_success"])
-            self.assertIsNone(state["last_result_monotonic_ms"])
+            self.assertIsNone(state["last_result_elapsed_s"])
             self.assertEqual(state["successful_scans"], 0)
             self.assertEqual(state["failed_scans"], 0)
             with closing(sqlite3.connect(root / "history.db")) as connection:
@@ -190,86 +197,68 @@ class RuntimeTests(unittest.TestCase):
 
     def test_write_contention_skips_scans_and_recovers_without_restart(self) -> None:
         original_save = Storage.save
-        layouts: tuple[Layout, ...] = ("single", "monthly")
-        for layout in layouts:
+        with (
+            simulated_collector([1] * 4, ["success"] * 4) as (
+                collector,
+                scanner,
+                root,
+            ),
+            ExitStack() as resources,
+        ):
+            database = root / "history.db"
+            blocker: sqlite3.Connection | None = None
+
+            def save(
+                storage: Storage,
+                scan: Scan,
+            ) -> int:
+                nonlocal blocker
+                storage.connection.execute("PRAGMA busy_timeout = 0")
+                if scan.started_elapsed_s == 60:
+                    blocker = resources.enter_context(
+                        closing(sqlite3.connect(database))
+                    )
+                    blocker.execute("BEGIN IMMEDIATE")
+                elif scan.started_elapsed_s in (120, 180):
+                    state = json.loads((root / "status.json").read_text())
+                    self.assertTrue(state["running"])
+                    self.assertEqual(state["last_scan_id"], 1)
+                    self.assertEqual(state["last_commit_elapsed_s"], 1)
+                    self.assertEqual(state["successful_scans"], 1)
+                    self.assertEqual(state["failed_scans"], 0)
+                    self.assertEqual(
+                        state["storage_metrics"]["retained_observations"], 1
+                    )
+                    self.assertIn("locked", state["last_error"])
+                    if scan.started_elapsed_s == 180:
+                        assert blocker is not None
+                        blocker.rollback()
+                return original_save(storage, scan)
+
             with (
-                self.subTest(layout=layout),
-                simulated_collector([1] * 4, ["success"] * 4) as (
-                    collector,
-                    scanner,
-                    root,
-                ),
-                ExitStack() as resources,
+                patch.object(Storage, "save", new=save),
+                self.assertLogs("collection.collector", level="WARNING") as logs,
             ):
-                if layout == "monthly":
-                    collector.config = replace(
-                        collector.config,
-                        database_path=root / "monthly",
-                        database_layout=layout,
-                    )
-                    database = root / "monthly" / "2026-01.db"
-                else:
-                    database = root / "history.db"
-                blocker: sqlite3.Connection | None = None
-
-                def save(
-                    storage: Storage,
-                    scan: Scan,
-                    *,
-                    scan_id: int | None = None,
-                    database_path: Path = database,
-                ) -> int:
-                    nonlocal blocker
-                    storage.connection.execute("PRAGMA busy_timeout = 0")
-                    if scan.started_monotonic_ms == 60_000:
-                        blocker = resources.enter_context(
-                            closing(sqlite3.connect(database_path))
-                        )
-                        blocker.execute("BEGIN IMMEDIATE")
-                    elif scan.started_monotonic_ms in (120_000, 180_000):
-                        state = json.loads((root / "status.json").read_text())
-                        self.assertTrue(state["running"])
-                        self.assertEqual(state["last_scan_id"], 1)
-                        self.assertEqual(
-                            state["last_commit_at"], "2026-01-01T00:00:01+00:00"
-                        )
-                        self.assertEqual(state["successful_scans"], 1)
-                        self.assertEqual(state["failed_scans"], 0)
-                        self.assertEqual(
-                            state["storage_metrics"]["retained_observations"], 1
-                        )
-                        self.assertIn("locked", state["last_error"])
-                        if scan.started_monotonic_ms == 180_000:
-                            assert blocker is not None
-                            blocker.rollback()
-                    return original_save(storage, scan, scan_id=scan_id)
-
-                with (
-                    patch.object(Storage, "save", new=save),
-                    self.assertLogs("collection.collector", level="WARNING") as logs,
-                ):
-                    collector.run()
-                self.assertEqual(len(logs.records), 2)
-                self.assertEqual(scanner.starts, [0, 60, 120, 180])
-                with closing(sqlite3.connect(database)) as connection:
-                    self.assertEqual(
-                        connection.execute(
-                            "SELECT id, started_monotonic_ms FROM scan ORDER BY id"
-                        ).fetchall(),
-                        [(1, 0), (2, 180_000)],
-                    )
-                    self.assertEqual(
-                        connection.execute(
-                            "SELECT count(*) FROM observation"
-                        ).fetchone(),
-                        (2,),
-                    )
-                state = json.loads((root / "status.json").read_text())
-                self.assertFalse(state["running"])
-                self.assertEqual(state["last_scan_id"], 2)
-                self.assertEqual(state["successful_scans"], 2)
-                self.assertEqual(state["skipped_periods"], 0)
-                self.assertEqual(state["storage_metrics"]["retained_observations"], 2)
+                collector.run()
+            self.assertEqual(len(logs.records), 2)
+            self.assertEqual(scanner.starts, [0, 60, 120, 180])
+            with closing(sqlite3.connect(database)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT id, started_elapsed_s FROM scan ORDER BY id"
+                    ).fetchall(),
+                    [(1, 0), (2, 180)],
+                )
+                self.assertEqual(
+                    connection.execute("SELECT count(*) FROM observation").fetchone(),
+                    (2,),
+                )
+            state = json.loads((root / "status.json").read_text())
+            self.assertFalse(state["running"])
+            self.assertEqual(state["last_scan_id"], 2)
+            self.assertEqual(state["successful_scans"], 2)
+            self.assertEqual(state["skipped_periods"], 0)
+            self.assertEqual(state["storage_metrics"]["retained_observations"], 2)
 
     def test_extended_busy_error_preserves_schedule_and_uncommitted_status(
         self,
@@ -283,24 +272,22 @@ class RuntimeTests(unittest.TestCase):
             error = sqlite3.OperationalError("database is locked")
             error.sqlite_errorcode = sqlite3.SQLITE_BUSY_SNAPSHOT
 
-            def save(
-                storage: Storage, scan: Scan, *, scan_id: int | None = None
-            ) -> int:
-                if scan.started_monotonic_ms == 0:
+            def save(storage: Storage, scan: Scan) -> int:
+                if scan.started_elapsed_s == 0:
                     scanner.clock.now += 130_000
                     raise error
                 state = json.loads((root / "status.json").read_text())
                 self.assertTrue(state["running"])
                 for key in (
                     "last_scan_id",
-                    "last_commit_at",
+                    "last_commit_elapsed_s",
                     "last_result_success",
-                    "last_result_monotonic_ms",
+                    "last_result_elapsed_s",
                 ):
                     self.assertIsNone(state[key])
                 self.assertEqual(state["successful_scans"], 0)
                 self.assertEqual(state["failed_scans"], 0)
-                return original_save(storage, scan, scan_id=scan_id)
+                return original_save(storage, scan)
 
             with (
                 patch.object(Storage, "save", new=save),
@@ -342,7 +329,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(scanner.starts, [0])
                 state = json.loads((root / "status.json").read_text())
                 self.assertFalse(state["running"])
-                self.assertIsNone(state["last_commit_at"])
+                self.assertIsNone(state["last_commit_elapsed_s"])
 
     def test_later_storage_error_preserves_previous_commit(self) -> None:
         for outcome in ("success", "failed", "timeout", "cancelled"):
@@ -368,8 +355,8 @@ class RuntimeTests(unittest.TestCase):
                 state = json.loads((root / "status.json").read_text())
                 self.assertFalse(state["running"])
                 self.assertEqual(state["last_scan_status"], outcome)
-                self.assertEqual(state["last_scan_at"], "2026-01-01T00:01:01+00:00")
-                self.assertEqual(state["last_commit_at"], "2026-01-01T00:00:01+00:00")
+                self.assertEqual(state["last_scan_elapsed_s"], 61)
+                self.assertEqual(state["last_commit_elapsed_s"], 1)
                 self.assertEqual(state["last_scan_id"], 1)
                 self.assertEqual(state["successful_scans"], 1)
                 self.assertEqual(state["failed_scans"], 0)
@@ -389,7 +376,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertFalse(state["running"])
             self.assertEqual(state["successful_scans"], 0)
             self.assertEqual(state["failed_scans"], 0)
-            for key in ("last_scan_id", "last_scan_at", "last_commit_at"):
+            for key in ("last_scan_id", "last_scan_elapsed_s", "last_commit_elapsed_s"):
                 self.assertIsNone(state[key])
             self.assertNotIn("last_scan_status", state)
             self.assertNotIn("last_observation_count", state)

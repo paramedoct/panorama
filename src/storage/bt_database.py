@@ -3,53 +3,55 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC
 from pathlib import Path
 
-from model import BtLocalName, BtScan, bt_local_name
+from model import BtScan, bt_local_name
+from storage.boots import BOOT_SCHEMA, store_boot
 
-_NAME_SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
-BEGIN IMMEDIATE;
-CREATE TABLE IF NOT EXISTS scan (
+CREATE TABLE scan (
     id INTEGER PRIMARY KEY,
-    started_at TEXT NOT NULL,
-    finished_at TEXT NOT NULL,
+    started_elapsed_s INTEGER NOT NULL CHECK (started_elapsed_s >= 0),
+    finished_elapsed_s INTEGER NOT NULL
+        CHECK (finished_elapsed_s >= started_elapsed_s),
+    boot_id TEXT NOT NULL REFERENCES boot(boot_id),
     status TEXT NOT NULL
         CHECK (status IN ('success', 'failed', 'timeout', 'cancelled')),
     error TEXT CHECK ((status = 'success') = (error IS NULL))
 ) STRICT;
-CREATE TABLE IF NOT EXISTS observation (
+CREATE INDEX scan_boot_time ON scan(boot_id, started_elapsed_s, id);
+CREATE TABLE observation (
     scan_id INTEGER NOT NULL REFERENCES scan(id),
     address_type INTEGER NOT NULL,
     address TEXT NOT NULL,
-    received_at TEXT NOT NULL,
+    received_elapsed_s INTEGER NOT NULL CHECK (received_elapsed_s >= 0),
     advertising_type INTEGER NOT NULL,
     rssi_dbm INTEGER,
     advertising_data BLOB NOT NULL,
     PRIMARY KEY (scan_id, address_type, address)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS observation_address
-    ON observation (address_type, address, received_at);
-CREATE TABLE IF NOT EXISTS advertised_name (
+CREATE INDEX observation_address
+    ON observation (address, address_type, scan_id);
+CREATE TABLE advertised_name (
     address_type INTEGER NOT NULL,
     address TEXT NOT NULL,
     name TEXT NOT NULL,
     complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
     PRIMARY KEY (address_type, address)
 ) STRICT, WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS classic_observation (
+CREATE TABLE classic_observation (
     scan_id INTEGER NOT NULL REFERENCES scan(id),
     address TEXT NOT NULL,
-    received_at TEXT NOT NULL,
+    received_elapsed_s INTEGER NOT NULL CHECK (received_elapsed_s >= 0),
     rssi_dbm INTEGER,
     inquiry_data BLOB NOT NULL,
     PRIMARY KEY (scan_id, address)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS classic_observation_address
-    ON classic_observation (address, received_at);
-CREATE TABLE IF NOT EXISTS classic_name (
+CREATE INDEX classic_observation_address
+    ON classic_observation (address, scan_id);
+CREATE TABLE classic_name (
     address TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     complete INTEGER NOT NULL CHECK (complete IN (0, 1))
@@ -65,39 +67,6 @@ WHERE excluded.complete >= advertised_name.complete
 """
 
 
-def _names_from_observations(
-    connection: sqlite3.Connection,
-) -> Iterator[tuple[int, str, BtLocalName]]:
-    for address_type, address, data in connection.execute(
-        "SELECT address_type, address, advertising_data "
-        "FROM observation ORDER BY scan_id"
-    ):
-        name = bt_local_name(data)
-        if name is not None:
-            yield address_type, address, name
-
-
-def _schema_version(connection: sqlite3.Connection) -> int:
-    return int(connection.execute("PRAGMA user_version").fetchone()[0])
-
-
-def read_ble_names(connection: sqlite3.Connection) -> dict[tuple[int, str], str]:
-    if _schema_version(connection) >= _NAME_SCHEMA_VERSION:
-        return {
-            (address_type, address): name
-            for address_type, address, name in connection.execute(
-                "SELECT address_type, address, name FROM advertised_name"
-            )
-        }
-    # A reader can open an older database before the collector upgrades it.
-    previous: dict[tuple[int, str], BtLocalName] = {}
-    for address_type, address, name in _names_from_observations(connection):
-        identity = (address_type, address)
-        if identity not in previous or name.complete >= previous[identity].complete:
-            previous[identity] = name
-    return {identity: name.text for identity, name in previous.items()}
-
-
 @contextmanager
 def open_bt_database(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,34 +74,47 @@ def open_bt_database(path: Path) -> Iterator[sqlite3.Connection]:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA journal_mode = WAL")
         with connection:
-            connection.executescript(_SCHEMA)
-            if _schema_version(connection) < _NAME_SCHEMA_VERSION:
-                connection.executemany(
-                    _UPSERT_NAME,
-                    (
-                        (address_type, address, name.text, name.complete)
-                        for address_type, address, name in _names_from_observations(
-                            connection
-                        )
-                    ),
-                )
-                connection.execute(f"PRAGMA user_version = {_NAME_SCHEMA_VERSION}")
+            connection.execute("BEGIN IMMEDIATE")
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                if connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' LIMIT 1"
+                ).fetchone():
+                    raise RuntimeError("refusing to initialize an unversioned database")
+                connection.execute(BOOT_SCHEMA)
+                for statement in _SCHEMA.split(";"):
+                    if statement.strip():
+                        connection.execute(statement)
+                connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            elif version != SCHEMA_VERSION:
+                raise RuntimeError(f"unsupported Bluetooth database schema: {version}")
         yield connection
 
 
 def save_bt_scan(connection: sqlite3.Connection, scan: BtScan) -> int:
+    if scan.status != "success" and (
+        scan.reports or scan.classic_reports or scan.classic_names
+    ):
+        raise ValueError("incomplete scans cannot contain observations")
     with connection:
+        store_boot(connection, scan.boot)
         result = connection.execute(
-            "INSERT INTO scan (started_at, finished_at, status, error) "
-            "VALUES (?, ?, ?, ?)",
-            (scan.started_at, scan.finished_at, scan.status, scan.error),
+            "INSERT INTO scan (started_elapsed_s, finished_elapsed_s, boot_id, "
+            "status, error) VALUES (?, ?, ?, ?, ?)",
+            (
+                scan.started_elapsed_s,
+                scan.finished_elapsed_s,
+                scan.boot.boot_id,
+                scan.status,
+                scan.error,
+            ),
         )
         scan_id = result.lastrowid
         assert scan_id is not None
         connection.executemany(
             """
             INSERT INTO observation (
-                scan_id, address_type, address, received_at, advertising_type,
+                scan_id, address_type, address, received_elapsed_s, advertising_type,
                 rssi_dbm, advertising_data
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
@@ -141,9 +123,7 @@ def save_bt_scan(connection: sqlite3.Connection, scan: BtScan) -> int:
                     scan_id,
                     report.address_type,
                     report.address,
-                    report.received_at.astimezone(UTC).isoformat(
-                        timespec="microseconds"
-                    ),
+                    report.received_elapsed_s,
                     report.advertising_type,
                     report.rssi_dbm,
                     report.advertising_data,
@@ -163,16 +143,14 @@ def save_bt_scan(connection: sqlite3.Connection, scan: BtScan) -> int:
         connection.executemany(
             """
             INSERT INTO classic_observation (
-                scan_id, address, received_at, rssi_dbm, inquiry_data
+                scan_id, address, received_elapsed_s, rssi_dbm, inquiry_data
             ) VALUES (?, ?, ?, ?, ?)
             """,
             (
                 (
                     scan_id,
                     report.address,
-                    report.received_at.astimezone(UTC).isoformat(
-                        timespec="microseconds"
-                    ),
+                    report.received_elapsed_s,
                     report.rssi_dbm,
                     report.inquiry_data,
                 )

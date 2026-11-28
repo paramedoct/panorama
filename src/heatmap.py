@@ -3,12 +3,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from datetime import UTC, datetime, timedelta
+from collections import Counter
 from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from storage.database import Layout
+from model import Boot
 from storage.heatmap import SIGNAL_BIN_DB, SignalBins, read_signal_bins
 
 _PANELS = ("Wi-Fi", "BT / BLE", "BT / Classic")
@@ -17,7 +17,7 @@ _INK = "#192744"
 
 
 def _render(
-    panels: tuple[SignalBins, SignalBins, SignalBins], minutes: int, output: Path
+    panels: tuple[SignalBins, SignalBins, SignalBins], boots: list[Boot], output: Path
 ) -> None:
     try:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -26,7 +26,7 @@ def _render(
         from matplotlib.colors import LinearSegmentedColormap, Normalize
         from matplotlib.figure import Figure
         from matplotlib.patches import Rectangle
-        from matplotlib.ticker import MaxNLocator, MultipleLocator
+        from matplotlib.ticker import MultipleLocator, PercentFormatter
     except ImportError as error:
         raise RuntimeError(
             "heatmap requires Matplotlib; run ./3rdparty/setup-debian.sh"
@@ -35,8 +35,8 @@ def _render(
     levels = {strength for bins in panels for _, strength in bins}
     lower = min(-100, min(levels, default=-100))
     upper = max(-30, max(levels, default=-35) + SIGNAL_BIN_DB)
-    maximum = max((count for bins in panels for count in bins.values()), default=1)
-    scale = Normalize(vmin=0, vmax=ceil(maximum / 4) * 4)
+    scale = Normalize(vmin=0, vmax=1)
+    positions = {boot.boot_number: index for index, boot in enumerate(boots)}
     colors = LinearSegmentedColormap.from_list("signal_density", _COLORS)
     figure = Figure(figsize=(14.4, 4.74), dpi=100, facecolor="white")
     canvas = FigureCanvasAgg(figure)
@@ -48,19 +48,24 @@ def _render(
     for axis, title, bins in zip(axes, _PANELS, panels, strict=True):
         axis.set_title(title, loc="left", color=_INK, fontsize=14, fontweight="bold")
         axis.set_facecolor(_COLORS[0])
-        axis.set_xlim(0, minutes)
+        axis.set_xlim(0, max(len(boots), 1))
         axis.set_ylim(lower, upper)
         axis.set_axisbelow(False)
         axis.grid(which="both", color="white", linewidth=0.45)
         axis.tick_params(which="minor", length=0)
         axis.spines[["top", "right"]].set_visible(False)
         if bins:
+            totals: Counter[int] = Counter()
+            for (number, _), count in bins.items():
+                totals[number] += count
             patches = [
-                Rectangle((minute, strength), 1, SIGNAL_BIN_DB)
-                for minute, strength in bins
+                Rectangle((positions[number], strength), 1, SIGNAL_BIN_DB)
+                for number, strength in bins
             ]
             collection = PatchCollection(patches, cmap=colors, norm=scale)
-            collection.set_array(list(bins.values()))
+            collection.set_array(
+                [count / totals[number] for (number, _), count in bins.items()]
+            )
             axis.add_collection(collection)
         else:
             axis.text(
@@ -73,21 +78,25 @@ def _render(
                 color=_INK,
             )
 
-    axes[0].xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+    ticks = range(0, len(boots), max(1, ceil(len(boots) / 6)))
+    axes[0].set_xticks(
+        [index + 0.5 for index in ticks],
+        [str(boots[index].boot_number) for index in ticks],
+    )
+    axes[0].xaxis.set_minor_locator(MultipleLocator(1))
     axes[0].yaxis.set_major_locator(MultipleLocator(10))
     axes[0].yaxis.set_minor_locator(MultipleLocator(SIGNAL_BIN_DB))
-    if minutes <= 120:
-        axes[0].xaxis.set_minor_locator(MultipleLocator(1))
-    figure.supxlabel("Elapsed time (min)", x=0.48, y=0.03, fontsize=12, color=_INK)
+    figure.supxlabel("Boot number", x=0.48, y=0.03, fontsize=12, color=_INK)
     figure.supylabel(
         "Signal strength (dBm)", x=0.012, y=0.5145, fontsize=11, color=_INK
     )
     legend = figure.add_axes((0.916, 0.145, 0.0125, 0.739))
-    legend.set_title("Count", fontsize=11, color=_INK, loc="left")
+    legend.set_title("Share", fontsize=11, color=_INK, loc="left")
     figure.colorbar(
         ScalarMappable(norm=scale, cmap=colors),
         cax=legend,
-        ticks=MaxNLocator(nbins=4, integer=True),
+        ticks=[0, 0.25, 0.5, 0.75, 1],
+        format=PercentFormatter(xmax=1),
     )
     canvas.print_png(str(output))
 
@@ -95,29 +104,22 @@ def _render(
 def write_heatmap(
     wlan_path: Path,
     bt_path: Path,
+    boot_path: Path,
     output: Path,
     *,
-    minutes: int,
-    layout: Layout,
+    limit: int,
 ) -> None:
     if output.suffix.lower() != ".png":
         raise ValueError("heatmap output must have a .png extension")
-    if output.resolve() in (wlan_path.resolve(), bt_path.resolve()):
+    if output.resolve() in {path.resolve() for path in (wlan_path, bt_path, boot_path)}:
         raise ValueError("heatmap output must differ from the source databases")
-    if minutes < 1:
-        raise ValueError("heatmap minutes must be positive")
-    end = datetime.now(UTC)
-    try:
-        start = end - timedelta(minutes=minutes)
-    except OverflowError as error:
-        raise ValueError("heatmap time window is too large") from error
-    panels = read_signal_bins(wlan_path, bt_path, start, end, layout=layout)
+    boots, panels = read_signal_bins(wlan_path, bt_path, boot_path, limit=limit)
 
     with TemporaryDirectory(
         prefix=".panorama-heatmap-", dir=output.parent
     ) as directory:
         temporary = Path(directory) / "heatmap.png"
-        _render(panels, minutes, temporary)
+        _render(panels, boots, temporary)
         temporary.replace(output)
 
 

@@ -1,18 +1,16 @@
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
-from storage.bt_database import read_ble_names
 from storage.database import connect_readonly
 
 
 @dataclass(frozen=True)
 class BluetoothDevice:
-    received_at: datetime
+    boot_number: int
+    elapsed_s: int
     scan_count: int
     address: str
     address_type: int | None
@@ -22,66 +20,51 @@ class BluetoothDevice:
 @dataclass(frozen=True)
 class BluetoothObservation:
     scan_id: int
-    received_at: datetime
+    boot_number: int
+    elapsed_s: int
     address_type: int | None
     rssi_dbm: int | None
     data: bytes
-
-
-def _list_ble_devices(connection: sqlite3.Connection) -> list[BluetoothDevice]:
-    names = read_ble_names(connection)
-    rows = connection.execute(
-        """
-        SELECT MAX(received_at) AS received_at, COUNT(*), address, address_type
-        FROM observation
-        GROUP BY address_type, address
-        ORDER BY received_at DESC, address_type, address
-        """
-    )
-    return [
-        BluetoothDevice(
-            datetime.fromisoformat(at),
-            count,
-            address,
-            kind,
-            names.get((kind, address), ""),
-        )
-        for at, count, address, kind in rows
-    ]
-
-
-def has_classic_history(connection: sqlite3.Connection) -> bool:
-    return (
-        connection.execute(
-            "SELECT 1 FROM sqlite_schema "
-            "WHERE name = 'classic_observation' AND type = 'table'"
-        ).fetchone()
-        is not None
-    )
 
 
 def list_bluetooth_devices(path: Path) -> list[BluetoothDevice]:
     if not path.exists():
         return []
     with closing(connect_readonly(path)) as connection:
-        connection.execute("BEGIN")
-        devices = _list_ble_devices(connection)
-        if not has_classic_history(connection):
-            return devices
         rows = connection.execute(
             """
-            SELECT MAX(o.received_at), COUNT(*), o.address, COALESCE(n.name, '')
-            FROM classic_observation AS o
-            LEFT JOIN classic_name AS n ON n.address = o.address
-            GROUP BY o.address, n.name
-            ORDER BY o.address
+            WITH observations AS (
+                SELECT o.scan_id, o.received_elapsed_s, o.address, o.address_type,
+                    coalesce(n.name, '') AS name
+                FROM observation AS o
+                LEFT JOIN advertised_name AS n USING (address, address_type)
+                UNION ALL
+                SELECT o.scan_id, o.received_elapsed_s, o.address, NULL,
+                    coalesce(n.name, '')
+                FROM classic_observation AS o
+                LEFT JOIN classic_name AS n USING (address)
+            ),
+            ranked AS (
+                SELECT b.boot_number, o.*,
+                    count(*) OVER (PARTITION BY o.address_type, o.address) AS scans,
+                    row_number() OVER (
+                        PARTITION BY o.address_type, o.address
+                        ORDER BY b.boot_number DESC, o.received_elapsed_s DESC,
+                                 o.scan_id DESC
+                    ) AS rank
+                FROM observations AS o
+                JOIN scan AS s ON s.id = o.scan_id
+                JOIN boot AS b ON b.boot_id = s.boot_id
+            )
+            SELECT boot_number, received_elapsed_s, scans, address, address_type, name
+            FROM ranked WHERE rank = 1
+            ORDER BY boot_number DESC, received_elapsed_s DESC, address_type, address
             """
         )
-        devices.extend(
-            BluetoothDevice(datetime.fromisoformat(at), count, address, None, name)
-            for at, count, address, name in rows
-        )
-        return sorted(devices, key=lambda device: device.received_at, reverse=True)
+        return [
+            BluetoothDevice(boot, at, count, address, kind, name)
+            for boot, at, count, address, kind, name in rows
+        ]
 
 
 def list_bluetooth_observations(
@@ -90,28 +73,29 @@ def list_bluetooth_observations(
     if not path.exists():
         return []
     with closing(connect_readonly(path)) as connection:
-        connection.execute("BEGIN")
-        query = """
-            SELECT scan_id, received_at, address_type, rssi_dbm, advertising_data
-            FROM observation
-            WHERE address = ?
-        """
-        parameters: tuple[str | int, ...] = (address,)
-        if address_type is not None:
-            query += " AND address_type = ?"
-            parameters += (address_type,)
-        elif has_classic_history(connection):
-            query += """
-                UNION ALL
-                SELECT scan_id, received_at, NULL, rssi_dbm, inquiry_data
-                FROM classic_observation
-                WHERE address = ?
-            """
-            parameters += (address,)
         rows = connection.execute(
-            query + " ORDER BY received_at DESC, scan_id DESC, address_type", parameters
+            """
+            WITH observations AS (
+                SELECT scan_id, received_elapsed_s, address_type, rssi_dbm,
+                    advertising_data AS data
+                FROM observation
+                WHERE address = ? AND (? IS NULL OR address_type = ?)
+                UNION ALL
+                SELECT scan_id, received_elapsed_s, NULL, rssi_dbm, inquiry_data
+                FROM classic_observation
+                WHERE address = ? AND ? IS NULL
+            )
+            SELECT o.scan_id, b.boot_number, o.received_elapsed_s, o.address_type,
+                o.rssi_dbm, o.data
+            FROM observations AS o
+            JOIN scan AS s ON s.id = o.scan_id
+            JOIN boot AS b ON b.boot_id = s.boot_id
+            ORDER BY b.boot_number DESC, o.received_elapsed_s DESC,
+                o.scan_id DESC, o.address_type
+            """,
+            (address, address_type, address_type, address, address_type),
         )
         return [
-            BluetoothObservation(scan_id, datetime.fromisoformat(at), kind, rssi, data)
-            for scan_id, at, kind, rssi, data in rows
+            BluetoothObservation(scan_id, boot, at, kind, rssi, data)
+            for scan_id, boot, at, kind, rssi, data in rows
         ]

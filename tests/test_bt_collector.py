@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock, patch
@@ -16,6 +15,7 @@ from collection.bt_scanner import BtScanner
 from config import BT_DATABASE_PATH
 from model import BleReport, BluetoothReports, BtScan, ClassicReport, ScanError
 from storage.bt_database import open_bt_database, save_bt_scan
+from tests.helpers import TEST_BOOT
 from tests.test_collector import FakeClock
 
 
@@ -24,7 +24,7 @@ class BtCollectorTests(unittest.TestCase):
         clock, stop = FakeClock(), Event()
         scanner = MagicMock(spec=BtScanner)
         address = "12:34:56:78:9A:BC"
-        received_at = datetime(2026, 1, 1, 0, 1, 3, tzinfo=UTC)
+        received_elapsed_s = 63
         starts: list[int] = []
         channel_events: list[str] = []
 
@@ -49,10 +49,14 @@ class BtCollectorTests(unittest.TestCase):
                     clock.now += round(duration_s * 1_000)
                     return BluetoothReports(
                         (
-                            BleReport(0, address, received_at, 0, -80, b"public"),
-                            BleReport(1, address, received_at, 2, None, b"random"),
+                            BleReport(
+                                0, address, received_elapsed_s, 0, -80, b"public"
+                            ),
+                            BleReport(
+                                1, address, received_elapsed_s, 2, None, b"random"
+                            ),
                         ),
-                        (ClassicReport(address, received_at, -60, b"classic"),),
+                        (ClassicReport(address, received_elapsed_s, -60, b"classic"),),
                     )
                 case 3:
                     clock.now += 10_000
@@ -85,9 +89,9 @@ class BtCollectorTests(unittest.TestCase):
                 self.assertTrue(database.exists())
                 self.assertTrue(json.loads(status_path.read_text())["running"])
 
-            BtCollector(database, stop, status_path=status_path, clock=clock).run(
-                ready=ready
-            )
+            BtCollector(
+                database, stop, status_path=status_path, boot=TEST_BOOT, clock=clock
+            ).run(ready=ready)
             self.assertEqual(starts, [0, 60_500, 120_500, 180_000])
             self.assertEqual(durations, [60.0, 59.5, 59.5, 60.0])
             self.assertEqual(channel_events, ["open", "close", "open", "close"])
@@ -95,6 +99,7 @@ class BtCollectorTests(unittest.TestCase):
             self.assertFalse(state["running"])
             self.assertEqual(state["last_scan_id"], 4)
             self.assertEqual(state["last_scan_status"], "cancelled")
+            self.assertEqual(state["boot_number"], 1)
             self.assertEqual(state["last_error"], "signal")
             with closing(sqlite3.connect(database)) as connection:
                 self.assertEqual(
@@ -106,17 +111,17 @@ class BtCollectorTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     connection.execute(
-                        "SELECT finished_at, status, error FROM scan ORDER BY id"
+                        "SELECT finished_elapsed_s, status, error FROM scan ORDER BY id"
                     ).fetchall(),
                     [
-                        ("2026-01-01T00:01:00+00:00", "success", None),
-                        ("2026-01-01T00:02:00+00:00", "success", None),
+                        (60, "success", None),
+                        (120, "success", None),
                         (
-                            "2026-01-01T00:02:10.500000+00:00",
+                            130,
                             "timeout",
                             "controller timeout",
                         ),
-                        ("2026-01-01T00:03:05+00:00", "cancelled", "signal"),
+                        (185, "cancelled", "signal"),
                     ],
                 )
                 self.assertEqual(
@@ -128,7 +133,7 @@ class BtCollectorTests(unittest.TestCase):
                             2,
                             0,
                             address,
-                            "2026-01-01T00:01:03.000000+00:00",
+                            63,
                             0,
                             -80,
                             b"public",
@@ -137,7 +142,7 @@ class BtCollectorTests(unittest.TestCase):
                             2,
                             1,
                             address,
-                            "2026-01-01T00:01:03.000000+00:00",
+                            63,
                             2,
                             None,
                             b"random",
@@ -146,11 +151,12 @@ class BtCollectorTests(unittest.TestCase):
                 )
 
     def test_observation_insert_failure_rolls_back_entire_scan(self) -> None:
-        timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+        timestamp = 10
         report = BleReport(0, "AA:BB:CC:DD:EE:FF", timestamp, 2, -70, b"data")
         scan = BtScan(
-            timestamp.isoformat(),
-            timestamp.isoformat(),
+            timestamp,
+            timestamp,
+            TEST_BOOT,
             "success",
             None,
             (report, report),
@@ -162,6 +168,7 @@ class BtCollectorTests(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 save_bt_scan(connection, scan)
             self.assertEqual(connection.execute("SELECT * FROM scan").fetchall(), [])
+            self.assertEqual(connection.execute("SELECT * FROM boot").fetchall(), [])
             self.assertEqual(
                 connection.execute("SELECT * FROM observation").fetchall(), []
             )

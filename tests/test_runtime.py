@@ -17,6 +17,10 @@ from system.service import notify_ready
 
 
 class RuntimeCommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("runtime.BOOT_DATABASE_PATH", root / "boots.sqlite3"))
+
     def test_bt_adapter_hooks(self) -> None:
         with (
             patch("runtime.prepare_bt_adapter") as prepare,

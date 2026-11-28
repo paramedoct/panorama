@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import runtime
-from storage.boots import Boot, register_boot
+from model import Boot
+from storage.boots import register_boot
 
 
 class BootRegistryTests(unittest.TestCase):

@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Literal
 
 ScanStatus = Literal["success", "failed", "timeout", "cancelled"]
+
+
+@dataclass(frozen=True)
+class Boot:
+    boot_id: str
+    boot_number: int
+
+
+def format_elapsed(seconds: int) -> str:
+    hours, remainder = divmod(seconds, 3_600)
+    minutes, seconds = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
 class ScanError(RuntimeError):
@@ -33,11 +44,9 @@ class Observation:
 @dataclass(frozen=True)
 class Scan:
     device: str
-    started_at: str
-    finished_at: str
-    started_monotonic_ms: int
-    finished_monotonic_ms: int
-    boot_id: str
+    started_elapsed_s: int
+    finished_elapsed_s: int
+    boot: Boot
     status: ScanStatus
     error: str | None = None
     observations: tuple[Observation, ...] = ()
@@ -83,7 +92,7 @@ def bt_local_name(data: bytes) -> BtLocalName | None:
 class BleReport:
     address_type: int
     address: str
-    received_at: datetime
+    received_elapsed_s: int
     advertising_type: int
     rssi_dbm: int | None
     advertising_data: bytes
@@ -93,7 +102,7 @@ class BleReport:
 @dataclass(frozen=True)
 class ClassicReport:
     address: str
-    received_at: datetime
+    received_elapsed_s: int
     rssi_dbm: int | None
     inquiry_data: bytes
 
@@ -107,8 +116,9 @@ class BluetoothReports:
 
 @dataclass(frozen=True)
 class BtScan:
-    started_at: str
-    finished_at: str
+    started_elapsed_s: int
+    finished_elapsed_s: int
+    boot: Boot
     status: ScanStatus
     error: str | None
     reports: tuple[BleReport, ...]

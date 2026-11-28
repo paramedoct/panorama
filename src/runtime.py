@@ -47,7 +47,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+        level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
     try:
         if arguments.command == "register-boot":
@@ -66,12 +66,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             restore_bt_adapter()
             return 0
         stop = Event()
-        with shutdown_signals(stop):
-            if arguments.command == "indicate-status":
+        if arguments.command == "indicate-status":
+            with shutdown_signals(stop):
                 indicate(arguments.status_path, stop)
-            elif arguments.command == "collect-bt":
+            return 0
+        with shutdown_signals(stop):
+            boot = register_boot(BOOT_DATABASE_PATH, read_boot_id())
+            if arguments.command == "collect-bt":
                 BtCollector(
-                    BT_DATABASE_PATH, stop, status_path=arguments.status_path
+                    BT_DATABASE_PATH, stop, status_path=arguments.status_path, boot=boot
                 ).run(ready=notify_ready)
             else:
                 Collector(
@@ -79,6 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     IwScanner(CONFIG.device),
                     arguments.status_path,
                     stop=stop,
+                    boot=boot,
                 ).run()
         return 0
     except (
@@ -88,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         subprocess.TimeoutExpired,
     ) as error:
         if arguments.command == "prepare-bt-adapter":
-            now = SystemClock().timestamp()
+            now = SystemClock().monotonic_ms() // 1_000
             try:
                 write_status(
                     BT_STATUS_PATH,
@@ -97,8 +101,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "database_path": str(BT_DATABASE_PATH),
                         "running": False,
                         "last_error": str(error),
-                        "last_error_at": now,
-                        "updated_at": now,
+                        "boot_id": read_boot_id(),
+                        "last_error_elapsed_s": now,
+                        "updated_elapsed_s": now,
                     },
                 )
             except OSError as status_error:

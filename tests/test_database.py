@@ -57,7 +57,7 @@ class StorageTests(unittest.TestCase):
     def test_legacy_schema_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "history.db"
-            for version in (1, 2):
+            for version in (1, 2, 3, 4):
                 with closing(sqlite3.connect(path)) as connection:
                     connection.execute(f"PRAGMA user_version = {version}")
                 with self.assertRaisesRegex(

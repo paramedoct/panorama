@@ -32,15 +32,16 @@ class ReportingTests(unittest.TestCase):
         for last_scan, expected in (
             (
                 {
-                    "at": "2026-11-27T04:10:00+00:00",
+                    "boot_number": 9,
+                    "elapsed_s": 98103,
                     "status": "success",
                     "observations": 12,
                 },
-                "scan: 2026-11-27T04:10:00+00:00, 12 observations",
+                "scan: boot 9, 27:15:03, 12 observations",
             ),
             (
-                {"at": "2026-11-27T04:10:00+00:00", "status": "timeout"},
-                "scan: 2026-11-27T04:10:00+00:00, 1 failed",
+                {"boot_number": 9, "elapsed_s": 98103, "status": "timeout"},
+                "scan: boot 9, 27:15:03, 1 failed",
             ),
         ):
             output = io.StringIO()
@@ -111,6 +112,7 @@ class ReportingTests(unittest.TestCase):
                     {
                         "database_path": str(path),
                         "last_scan_id": 2,
+                        "boot_id": "test-boot",
                         "last_observation_count": 1,
                         "running": False,
                     }
