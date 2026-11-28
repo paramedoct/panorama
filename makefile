@@ -7,6 +7,12 @@ ROOT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 DESTDIR ?=
 export DESTDIR
 
+INDICATOR_UNIT := indicator.service
+BOOT_UNIT := panorama-boot.service
+UPGRADE_UNITS := panorama-wlan.service $(INDICATOR_UNIT) panorama-bt.service
+RESTART_UNITS := $(INDICATOR_UNIT) $(filter-out $(INDICATOR_UNIT),$(UPGRADE_UNITS))
+UNITS := $(UPGRADE_UNITS) $(BOOT_UNIT)
+
 .PHONY: all clean
 
 all:
@@ -17,28 +23,36 @@ all:
 	  ''|/*) ;;
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
-	boot_unit="$$DESTDIR/etc/systemd/system/panorama-boot.service"
+	unit_dir="$$DESTDIR/etc/systemd/system"
 	enable_boot=false
-	if [ -z "$$DESTDIR" ] && [ ! -e "$$boot_unit" ]; then
+	if [ -z "$$DESTDIR" ] && [ ! -e "$$unit_dir/$(BOOT_UNIT)" ]; then
 	  enable_boot=true
 	fi
-	was_active=false
-	if systemctl is-active --quiet panorama-wlan.service; then
-	  was_active=true
-	  systemctl stop panorama-wlan.service
-	fi
-	indicator_was_active=false
-	if systemctl is-active --quiet indicator.service; then
-	  indicator_was_active=true
-	  systemctl stop indicator.service
-	fi
-	bt_was_active=false
-	if systemctl is-active --quiet panorama-bt.service; then
-	  bt_was_active=true
-	  systemctl stop panorama-bt.service
-	fi
+	restart_services() {
+	  local status=$$1 unit restart_status
+	  shift
+	  for unit in $(RESTART_UNITS); do
+	    case " $$* " in
+	      *" $$unit "*)
+	        systemctl start "$$unit" || {
+	          restart_status=$$?
+	          if [ "$$status" -eq 0 ]; then status=$$restart_status; fi
+	        }
+	        ;;
+	    esac
+	  done
+	  exit "$$status"
+	}
+	set --
+	trap 'restart_services "$$?" "$$@"' EXIT
+	for unit in $(UPGRADE_UNITS); do
+	  if systemctl is-active --quiet "$$unit"; then
+	    set -- "$$@" "$$unit"
+	    systemctl stop "$$unit"
+	  fi
+	done
 	install -d -m 0755 "$(DESTDIR)/opt/panorama" \
-	  "$(DESTDIR)/etc/systemd/system" \
+	  "$$unit_dir" \
 	  "$(DESTDIR)/usr/local/bin"
 	python3 -m venv --system-site-packages "$(DESTDIR)/opt/panorama/venv"
 	"$(DESTDIR)/opt/panorama/venv/bin/pip" install \
@@ -46,26 +60,12 @@ all:
 	  "$(ROOT_DIR)"
 	ln -sfn "$(DESTDIR)/opt/panorama/venv/bin/panorama" \
 	  "$(DESTDIR)/usr/local/bin/panorama"
-	install -m 0644 "$(ROOT_DIR)/systemd/panorama-wlan.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-wlan.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/indicator.service" \
-	  "$(DESTDIR)/etc/systemd/system/indicator.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/panorama-bt.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service"
-	install -m 0644 "$(ROOT_DIR)/systemd/panorama-boot.service" \
-	  "$$boot_unit"
+	for unit in $(UNITS); do
+	  install -m 0644 "$(ROOT_DIR)/systemd/$$unit" "$$unit_dir/$$unit"
+	done
 	systemctl daemon-reload
 	if [ "$$enable_boot" = true ]; then
-	  systemctl enable --now panorama-boot.service
-	fi
-	if [ "$$indicator_was_active" = true ]; then
-	  systemctl start indicator.service
-	fi
-	if [ "$$was_active" = true ]; then
-	  systemctl start panorama-wlan.service
-	fi
-	if [ "$$bt_was_active" = true ]; then
-	  systemctl start panorama-bt.service
+	  systemctl enable --now "$(BOOT_UNIT)"
 	fi
 
 clean:
@@ -76,23 +76,15 @@ clean:
 	  ''|/*) ;;
 	  *) echo "DESTDIR must be empty or absolute" >&2; exit 1 ;;
 	esac
-	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" ]; then
-	  systemctl disable --now panorama-wlan.service
-	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/indicator.service" ]; then
-	  systemctl disable --now indicator.service
-	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-bt.service" ]; then
-	  systemctl disable --now panorama-bt.service
-	fi
-	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-boot.service" ]; then
-	  systemctl disable --now panorama-boot.service
-	fi
-	rm -f "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-boot.service" \
-	  "$(DESTDIR)/etc/systemd/system/indicator.service" \
-	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service" \
-	  "$(DESTDIR)/usr/local/bin/panorama"
+	unit_dir="$$DESTDIR/etc/systemd/system"
+	set --
+	for unit in $(UNITS); do
+	  if [ -e "$$unit_dir/$$unit" ]; then
+	    systemctl disable --now "$$unit"
+	  fi
+	  set -- "$$@" "$$unit_dir/$$unit"
+	done
+	rm -f "$$@" "$(DESTDIR)/usr/local/bin/panorama"
 	rm -rf "$(DESTDIR)/opt/panorama"
 	systemctl daemon-reload
 	echo "removed application; /var/lib/panorama was preserved"

@@ -38,6 +38,8 @@ echo "apt $*" >> "$PANORAMA_TEST_LOG"
 echo "systemctl $*" >> "$PANORAMA_TEST_LOG"
 if [ "$1" = is-active ]; then
   [ "$PANORAMA_TEST_ACTIVE" = 1 ]
+elif [ "$1" = start ] && [ "${2:-}" = "${PANORAMA_TEST_FAILED_START:-}" ]; then
+  exit 18
 fi
 """,
             )
@@ -50,6 +52,7 @@ if [ "$1" = -m ] && [ "$2" = venv ]; then
   cat > "$4/bin/pip" <<'SCRIPT'
 #!/bin/bash
 echo "pip $*" >> "$PANORAMA_TEST_LOG"
+exit "${PANORAMA_TEST_PIP_STATUS:-0}"
 SCRIPT
   chmod +x "$4/bin/pip"
   touch "$4/bin/panorama"
@@ -92,6 +95,34 @@ fi
             self.assertIn("systemctl start indicator.service", log.read_text())
             self.assertIn("systemctl stop panorama-bt.service", log.read_text())
             self.assertIn("systemctl start panorama-bt.service", log.read_text())
+            before_failure = len(log.read_text().splitlines())
+            failed_upgrade = subprocess.run(
+                ["make"],
+                env=dict(
+                    environment,
+                    LC_ALL="C",
+                    PANORAMA_TEST_PIP_STATUS="17",
+                    PANORAMA_TEST_FAILED_START="indicator.service",
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(failed_upgrade.returncode, 0)
+            self.assertIn("Error 17", failed_upgrade.stderr)
+            failure_history = log.read_text().splitlines()[before_failure:]
+            self.assertEqual(
+                [
+                    line
+                    for line in failure_history
+                    if line.startswith("systemctl start ")
+                ],
+                [
+                    "systemctl start indicator.service",
+                    "systemctl start panorama-wlan.service",
+                    "systemctl start panorama-bt.service",
+                ],
+            )
             subprocess.run(
                 ["make", "clean"], env=environment, capture_output=True, check=True
             )
