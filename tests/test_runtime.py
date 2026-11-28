@@ -13,8 +13,8 @@ from unittest.mock import patch
 import runtime
 from config import BT_DATABASE_PATH, BT_STATUS_PATH
 from model import ScanError
+from radio.wlan.config import WlanConfig
 from system.service import notify_ready
-from wlan.config import WlanConfig
 
 
 class RuntimeCommandTests(unittest.TestCase):
@@ -63,7 +63,7 @@ class RuntimeCommandTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch("runtime.notify_ready") as ready,
             patch(
-                "bt.collector.open_bt_scanner",
+                "radio.bt.collector.open_bt_scanner",
                 side_effect=ScanError(error),
             ),
             redirect_stderr(output),

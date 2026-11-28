@@ -11,16 +11,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from bt.database import open_bt_database, save_bt_scan
-from bt.model import BleReport, BtScan, ClassicReport
 from heatmap import _render, open_heatmap, write_heatmap
 from model import Boot
+from radio.bt.database import open_bt_database, save_bt_scan
+from radio.bt.model import BleReport, BtScan, ClassicReport
+from radio.wlan.config import WlanConfig
+from radio.wlan.database import Storage
+from radio.wlan.model import Observation
 from storage.boots import register_boot
 from storage.heatmap import read_signal_bins
 from tests.helpers import sample_scan
-from wlan.config import WlanConfig
-from wlan.database import Storage
-from wlan.model import Observation
 
 _ADDRESS = "AA:BB:CC:DD:EE:FF"
 

@@ -9,7 +9,7 @@ from threading import Event, Timer
 from unittest.mock import patch
 
 from model import ScanError
-from wlan.scanner import IwScanner, run_command
+from radio.wlan.scanner import IwScanner, run_command
 
 
 class ProcessTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class ProcessTests(unittest.TestCase):
                 2,
                 Event(),
             )
-        with patch("wlan.scanner.run_command", return_value=b"") as command:
+        with patch("radio.wlan.scanner.run_command", return_value=b"") as command:
             scanner = IwScanner("wlan0")
             stop = Event()
             scanner.prepare(stop)

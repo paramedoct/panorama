@@ -8,8 +8,8 @@ from math import floor, isfinite
 from pathlib import Path
 from sqlite3 import Connection
 
-from bt.model import ble_address_type
 from model import Boot
+from radio.bt.model import ble_address_type
 from storage.sqlite import connect_readonly
 
 SIGNAL_BIN_DB = 5

@@ -9,8 +9,7 @@ from threading import Event
 from typing import NoReturn
 from unittest.mock import Mock, patch
 
-from runtime import main
-from wlan.indicator import (
+from radio.wlan.indicator import (
     Led,
     Monitor,
     Pattern,
@@ -19,6 +18,7 @@ from wlan.indicator import (
     indicate,
     sample,
 )
+from runtime import main
 
 
 class IndicatorTests(unittest.TestCase):
@@ -95,7 +95,9 @@ class IndicatorTests(unittest.TestCase):
             result = subprocess.CompletedProcess(
                 [], 0, "ActiveState=active\nInvocationID=current\nResult=success\n"
             )
-            with patch("wlan.indicator.subprocess.run", return_value=result) as run:
+            with patch(
+                "radio.wlan.indicator.subprocess.run", return_value=result
+            ) as run:
                 with self.assertRaises(OSError):
                     sample(path, "boot")
                 path.write_text("invalid json")
@@ -104,7 +106,9 @@ class IndicatorTests(unittest.TestCase):
                 path.write_text("[]")
                 self.assertEqual(sample(path, "boot"), "abnormal")
                 path.write_text(json.dumps(self.runtime))
-                with patch("wlan.indicator.time.monotonic_ns", return_value=1000000000):
+                with patch(
+                    "radio.wlan.indicator.time.monotonic_ns", return_value=1000000000
+                ):
                     self.assertEqual(sample(path, "boot"), "normal")
                 self.assertEqual(run.call_args.kwargs["timeout"], 1)
                 result.stdout = "ActiveState=inactive\nResult=success\n"
@@ -122,7 +126,7 @@ class IndicatorTests(unittest.TestCase):
         monitor.snapshot = Snapshot("normal", 10)
         self.assertEqual(monitor.mode(12.0), "normal")
         self.assertEqual(monitor.mode(13), "abnormal")
-        with self.assertLogs("wlan.indicator", level="WARNING"):
+        with self.assertLogs("radio.wlan.indicator", level="WARNING"):
             monitor.poll(stop)
         self.assertEqual(monitor.mode(monitor.snapshot.sampled_at), "abnormal")
 
@@ -145,8 +149,8 @@ class IndicatorTests(unittest.TestCase):
         led.brightness.side_effect = OSError("read only")
         stop = Event()
         with (
-            patch("wlan.indicator.Led.discover", return_value=led),
-            patch("wlan.indicator.Monitor.poll"),
+            patch("radio.wlan.indicator.Led.discover", return_value=led),
+            patch("radio.wlan.indicator.Monitor.poll"),
             self.assertRaises(OSError),
         ):
             indicate(Path("/missing"), stop)
@@ -155,7 +159,7 @@ class IndicatorTests(unittest.TestCase):
 
     def test_unsupported_led_does_not_require_configuration(self) -> None:
         with (
-            patch("wlan.indicator.Led.discover", return_value=None),
-            self.assertLogs("wlan.indicator", level="WARNING"),
+            patch("radio.wlan.indicator.Led.discover", return_value=None),
+            self.assertLogs("radio.wlan.indicator", level="WARNING"),
         ):
             self.assertEqual(main(["indicate-status"]), 0)

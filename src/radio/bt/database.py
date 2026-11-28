@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from bt.model import BtScan, bt_local_name
+from radio.bt.model import BtScan, bt_local_name
 from storage.boots import BOOT_SCHEMA, store_boot
 from storage.sqlite import create_schema, needs_schema
 

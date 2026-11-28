@@ -5,12 +5,12 @@ import shutil
 from pathlib import Path
 from typing import cast
 
-from bt.database import SCHEMA_VERSION as BT_SCHEMA_VERSION
 from model import format_elapsed
+from radio.bt.database import SCHEMA_VERSION as BT_SCHEMA_VERSION
+from radio.wlan.database import READABLE_SCHEMA_VERSIONS
 from storage.history import summarize
 from system import service
 from system.runtime_status import read_runtime_status
-from wlan.database import READABLE_SCHEMA_VERSIONS
 
 
 def existing_parent(path: Path) -> Path:

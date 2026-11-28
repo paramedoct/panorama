@@ -56,7 +56,7 @@ def command_environment(database: Path) -> tuple[list[str], dict[str, str]]:
         interpreter = sys.executable
     runner = (
         "import sys; from pathlib import Path; import commands, runtime; "
-        "from wlan.config import WlanConfig; "
+        "from radio.wlan.config import WlanConfig; "
         "config = WlanConfig(database_path=Path(sys.argv.pop(1))); "
         "commands.WLAN_CONFIG = runtime.WLAN_CONFIG = config; "
         "runtime.BOOT_DATABASE_PATH = config.database_path.with_name('boots.sqlite3'); "

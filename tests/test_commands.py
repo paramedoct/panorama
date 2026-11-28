@@ -10,17 +10,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 import commands
-from bt.database import open_bt_database, save_bt_scan
-from bt.model import BtScan
 from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
     BT_STATUS_PATH,
     WLAN_STATUS_PATH,
 )
+from radio.bt.database import open_bt_database, save_bt_scan
+from radio.bt.model import BtScan
+from radio.wlan.config import WLAN_CONFIG, WlanConfig
 from system import service
 from tests.helpers import TEST_BOOT
-from wlan.config import WLAN_CONFIG, WlanConfig
 
 
 class CommandTests(unittest.TestCase):

@@ -9,8 +9,8 @@ from threading import Event
 from typing import Protocol
 
 from model import ScanError
-from wlan.model import Observation
-from wlan.parser import parse_scan
+from radio.wlan.model import Observation
+from radio.wlan.parser import parse_scan
 
 
 class Scanner(Protocol):

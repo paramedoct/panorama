@@ -6,8 +6,8 @@ from pathlib import Path
 from threading import Event
 
 from model import Boot
+from radio.wlan.model import Observation, Scan
 from storage.sqlite import connect_readonly
-from wlan.model import Observation, Scan
 
 TEST_BOOT = Boot("test-boot", 1)
 

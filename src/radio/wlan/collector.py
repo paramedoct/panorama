@@ -7,13 +7,13 @@ from pathlib import Path
 from threading import Event
 
 from model import Boot, ScanError, ScanStatus
+from radio.wlan.config import WlanConfig
+from radio.wlan.database import Storage
+from radio.wlan.model import Observation, Scan
+from radio.wlan.scanner import Scanner
 from system.json_file import write_json
 from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
-from wlan.config import WlanConfig
-from wlan.database import Storage
-from wlan.model import Observation, Scan
-from wlan.scanner import Scanner
 
 _LOG = logging.getLogger(__name__)
 

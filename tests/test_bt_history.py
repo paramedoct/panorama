@@ -5,9 +5,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from bt.database import open_bt_database, save_bt_scan
-from bt.model import BleReport, BtLocalName, BtScan, ClassicReport
 from model import Boot
+from radio.bt.database import open_bt_database, save_bt_scan
+from radio.bt.model import BleReport, BtLocalName, BtScan, ClassicReport
 from storage.history import ObservationCount, list_observation_counts
 from tests.helpers import TEST_BOOT
 

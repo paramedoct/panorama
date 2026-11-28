@@ -7,10 +7,10 @@ from contextlib import ExitStack
 from pathlib import Path
 from threading import Event
 
-from bt.database import open_bt_database, save_bt_scan
-from bt.model import BluetoothReports, BtScan
-from bt.scanner import BtScanner, open_bt_scanner
 from model import Boot, ScanError, ScanStatus
+from radio.bt.database import open_bt_database, save_bt_scan
+from radio.bt.model import BluetoothReports, BtScan
+from radio.bt.scanner import BtScanner, open_bt_scanner
 from system.json_file import write_json
 from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus

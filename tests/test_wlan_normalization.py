@@ -8,10 +8,10 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
+from radio.wlan.database import READABLE_SCHEMA_VERSIONS, Storage
+from radio.wlan.model import Observation, Scan
 from storage.history import summarize
 from tests.helpers import sample_scan
-from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
-from wlan.model import Observation, Scan
 
 
 def varied_scans() -> list[Scan]:

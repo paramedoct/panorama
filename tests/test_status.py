@@ -12,13 +12,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import commands
+from radio.wlan.config import WlanConfig
+from radio.wlan.database import READABLE_SCHEMA_VERSIONS, Storage
+from radio.wlan.model import Observation
 from storage.history import summarize
 from system.json_file import write_json
 from system.status import _format_bytes, _print_status, show_wlan_status
 from tests.helpers import sample_scan
-from wlan.config import WlanConfig
-from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
-from wlan.model import Observation
 
 
 class ReportingTests(unittest.TestCase):

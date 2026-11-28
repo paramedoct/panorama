@@ -15,12 +15,12 @@ from config import (
     WLAN_STATUS_PATH,
 )
 from heatmap import open_heatmap, write_heatmap
+from radio.wlan.config import WLAN_CONFIG
 from storage.backup import send_all_backup, send_backup, send_file
 from storage.boots import read_boot_id
 from storage.history import list_observation_counts
 from system.service import ServiceAction, control_services
 from system.status import show_bt_status, show_wlan_status
-from wlan.config import WLAN_CONFIG
 
 _RADIOS = ("wlan", "bt")
 _SERVICE_COMMANDS: dict[ServiceAction, str] = {

@@ -9,8 +9,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from threading import Event
 
-from bt.adapter import prepare_bt_adapter, restore_bt_adapter
-from bt.collector import BtCollector
 from config import (
     BOOT_DATABASE_PATH,
     BT_DATABASE_PATH,
@@ -18,16 +16,18 @@ from config import (
     WLAN_STATUS_PATH,
 )
 from model import Boot
+from radio.bt.adapter import prepare_bt_adapter, restore_bt_adapter
+from radio.bt.collector import BtCollector
+from radio.wlan.collector import Collector
+from radio.wlan.config import WLAN_CONFIG
+from radio.wlan.indicator import indicate
+from radio.wlan.interface import prepare_interface, restore_interface
+from radio.wlan.scanner import IwScanner
 from storage.boots import read_boot_id, register_boot
 from system.json_file import write_json
 from system.lifecycle import SystemClock, shutdown_signals
 from system.runtime_status import RuntimeStatus
 from system.service import notify_ready
-from wlan.collector import Collector
-from wlan.config import WLAN_CONFIG
-from wlan.indicator import indicate
-from wlan.interface import prepare_interface, restore_interface
-from wlan.scanner import IwScanner
 
 _COMMAND_ERRORS = (OSError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired)
 

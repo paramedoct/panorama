@@ -8,15 +8,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from bt.database import open_bt_database, save_bt_scan
-from bt.model import BleReport, BtLocalName, BtScan, ClassicReport
 from commands import main
 from model import Boot, ScanStatus
+from radio.bt.database import open_bt_database, save_bt_scan
+from radio.bt.model import BleReport, BtLocalName, BtScan, ClassicReport
+from radio.wlan.config import WlanConfig
+from radio.wlan.database import READABLE_SCHEMA_VERSIONS, Storage
+from radio.wlan.model import Observation
 from storage.history import ObservationCount, list_observation_counts, summarize
 from tests.helpers import TEST_BOOT, sample_scan
-from wlan.config import WlanConfig
-from wlan.database import READABLE_SCHEMA_VERSIONS, Storage
-from wlan.model import Observation
 
 
 class HistoryTests(unittest.TestCase):

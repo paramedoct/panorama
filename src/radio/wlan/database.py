@@ -9,9 +9,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import TracebackType
 
+from radio.wlan.model import Observation, Scan
 from storage.boots import BOOT_SCHEMA, store_boot
 from storage.sqlite import create_schema, needs_schema
-from wlan.model import Observation, Scan
 
 SCHEMA_VERSION = 6
 REAL_SIGNAL_SCHEMA_VERSION = 5
