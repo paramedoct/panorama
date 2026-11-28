@@ -77,7 +77,7 @@ class CommandTests(unittest.TestCase):
             commands.main(["backup", "bt", "--all"])
         self.assertEqual(raised.exception.code, 2)
 
-    def test_all_backup_uses_both_source_databases_and_returns_transfer_status(
+    def test_all_backup_uses_all_source_databases_and_returns_transfer_status(
         self,
     ) -> None:
         config = AppConfig(database_path=Path("/var/lib/panorama/test.db"))
@@ -86,7 +86,9 @@ class CommandTests(unittest.TestCase):
             patch("commands.send_all_backup", return_value=7) as backup,
         ):
             self.assertEqual(commands.main(["backup", "--all"]), 7)
-            backup.assert_called_once_with(config.database_path, BT_DATABASE_PATH)
+            backup.assert_called_once_with(
+                config.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
+            )
 
     def test_log_accepts_explicit_wlan_target(self) -> None:
         output = io.StringIO()

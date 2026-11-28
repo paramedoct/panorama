@@ -6,10 +6,16 @@ import tarfile
 import tempfile
 import unittest
 from contextlib import ExitStack, closing
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from model import BtScan
 from storage.backup import send_all_backup, send_backup
+from storage.boots import register_boot
+from storage.bt_database import open_bt_database, save_bt_scan
+from storage.database import Storage
+from tests.helpers import sample_scan
 
 
 class BackupTests(unittest.TestCase):
@@ -160,7 +166,12 @@ class BackupTests(unittest.TestCase):
                     patch("storage.backup.subprocess.run", side_effect=transfer),
                 ):
                     self.assertEqual(
-                        send_all_backup(root / "wlan.sqlite3", root / "bt.sqlite3"), 7
+                        send_all_backup(
+                            root / "wlan.sqlite3",
+                            root / "bt.sqlite3",
+                            root / "boots.sqlite3",
+                        ),
+                        7,
                     )
                 self.assertEqual(len(sent), 1)
                 self.assertFalse(sent[0].parent.exists())
@@ -171,8 +182,70 @@ class BackupTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("storage.backup.subprocess.run") as run,
-            self.assertRaisesRegex(FileNotFoundError, "no Wi-Fi or Bluetooth database"),
+            self.assertRaisesRegex(FileNotFoundError, "no measurement database"),
         ):
             root = Path(directory)
-            send_all_backup(root / "wlan.sqlite3", root / "bt.sqlite3")
+            send_all_backup(
+                root / "wlan.sqlite3", root / "bt.sqlite3", root / "boots.sqlite3"
+            )
         run.assert_not_called()
+
+    def test_all_backup_preserves_boots_with_and_without_radio_scans(self) -> None:
+        for with_radios in (False, True):
+            with (
+                self.subTest(with_radios=with_radios),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                wlan, bt, registry = (
+                    root / name
+                    for name in ("wlan.sqlite3", "bt.sqlite3", "boots.sqlite3")
+                )
+                first = register_boot(registry, "first")
+                register_boot(registry, "empty")
+                if with_radios:
+                    with Storage(wlan) as storage:
+                        storage.save(replace(sample_scan(), boot=first))
+                    with open_bt_database(bt) as reader:
+                        save_bt_scan(reader, BtScan(0, 1, first, "success", None, ()))
+
+                def transfer(
+                    arguments: list[str],
+                    *,
+                    check: bool,
+                    restored: Path = root / "restored",
+                    expected: tuple[str, ...] = (wlan.name, bt.name)
+                    if with_radios
+                    else (),
+                    registry_name: str = registry.name,
+                ) -> subprocess.CompletedProcess[str]:
+                    with tarfile.open(arguments[1]) as archive:
+                        self.assertEqual(archive.getnames(), [*expected, registry_name])
+                        archive.extractall(restored, filter="data")
+                    with closing(sqlite3.connect(restored / registry_name)) as reader:
+                        self.assertEqual(
+                            reader.execute(
+                                "SELECT boot_id, boot_number FROM boot "
+                                "ORDER BY boot_number"
+                            ).fetchall(),
+                            [("first", 1), ("empty", 2)],
+                        )
+                    for name in expected:
+                        with closing(sqlite3.connect(restored / name)) as reader:
+                            self.assertEqual(
+                                reader.execute(
+                                    "SELECT boot_id, boot_number FROM boot"
+                                ).fetchall(),
+                                [("first", 1)],
+                            )
+                            self.assertEqual(
+                                reader.execute("PRAGMA foreign_key_check").fetchall(),
+                                [],
+                            )
+                    return subprocess.CompletedProcess(arguments, 0)
+
+                with (
+                    patch("storage.backup.shutil.which", return_value="/usr/bin/sz"),
+                    patch("storage.backup.subprocess.run", side_effect=transfer),
+                ):
+                    self.assertEqual(send_all_backup(wlan, bt, registry), 0)

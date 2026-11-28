@@ -45,16 +45,17 @@ def send_backup(database_path: Path) -> int:
         return _send_file(sender, snapshot)
 
 
-def send_all_backup(wifi_path: Path, bt_path: Path) -> int:
+def send_all_backup(wifi_path: Path, bt_path: Path, boot_path: Path) -> int:
     sources: list[tuple[str, Path]] = []
-    for kind, path in (("wifi", wifi_path), ("bt", bt_path)):
+    # Snapshot the registry last so it includes any boots referenced by the radios.
+    for kind, path in (("wifi", wifi_path), ("bt", bt_path), ("boots", boot_path)):
         try:
             path.stat()
         except FileNotFoundError:
             continue
         sources.append((kind, path))
     if not sources:
-        raise FileNotFoundError("no Wi-Fi or Bluetooth database found")
+        raise FileNotFoundError("no measurement database found")
 
     sender = _find_sender()
     distinct_names = len({path.name for _, path in sources}) == len(sources)

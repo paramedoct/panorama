@@ -71,7 +71,7 @@ def _parser() -> argparse.ArgumentParser:
     scope.add_argument(
         "--all",
         action="store_true",
-        help="send existing WLAN and Bluetooth stores in one archive",
+        help="send the boot registry and existing radio stores in one archive",
     )
 
     history = subparsers.add_parser(
@@ -224,7 +224,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "backup":
             if arguments.all:
-                return send_all_backup(config.database_path, BT_DATABASE_PATH)
+                return send_all_backup(
+                    config.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
+                )
             if arguments.radio == "bt":
                 return send_backup(BT_DATABASE_PATH)
             return send_backup(config.database_path)
