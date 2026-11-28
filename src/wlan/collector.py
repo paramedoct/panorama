@@ -12,7 +12,6 @@ from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
 from wlan.config import WlanConfig
 from wlan.database import Storage
-from wlan.metrics import StorageMetrics
 from wlan.model import Observation, Scan
 from wlan.scanner import Scanner
 
@@ -112,15 +111,6 @@ class Collector:
             self._publish()
             self.scanner.prepare(self.stop)
             with Storage(self.config.database_path) as storage:
-                metrics = StorageMetrics(
-                    storage.connection,
-                    self.config.database_path,
-                    self.clock.monotonic_ms(),
-                    max_gap_ms=max(
-                        180, self.config.interval_s * 2 + self.config.timeout_s
-                    )
-                    * 1_000,
-                )
                 interval_ms = self.config.interval_s * 1_000
                 deadline = self.clock.monotonic_ms()
                 while not self.stop.is_set():
@@ -150,17 +140,6 @@ class Collector:
                         )
                     else:
                         self._record_commit(scan, scan_id)
-                        self.state["storage_metrics"] = metrics.record(
-                            storage.connection,
-                            monotonic_ms=self.clock.monotonic_ms(),
-                            observation_count=len(scan.observations),
-                            boot_number=self.boot.boot_number,
-                            started_elapsed_s=scan.started_elapsed_s,
-                            scan_id=scan_id,
-                            successful_scans=self.successful_scans,
-                            failed_scans=self.failed_scans,
-                            success=scan.status == "success",
-                        )
                     deadline += interval_ms
                     now = self.clock.monotonic_ms()
                     # A scan can start exactly at its scheduled deadline.

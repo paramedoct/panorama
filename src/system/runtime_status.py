@@ -30,7 +30,6 @@ class RuntimeStatus(TypedDict, total=False):
     last_commit_elapsed_s: int | None
     last_error: str | None
     last_error_elapsed_s: int | None
-    storage_metrics: dict[str, object]
 
 
 def read_runtime_status(path: Path) -> dict[str, object] | None:

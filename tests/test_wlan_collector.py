@@ -217,9 +217,6 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(state["last_commit_elapsed_s"], 1)
                     self.assertEqual(state["successful_scans"], 1)
                     self.assertEqual(state["failed_scans"], 0)
-                    self.assertEqual(
-                        state["storage_metrics"]["retained_observations"], 1
-                    )
                     self.assertIn("locked", state["last_error"])
                     if scan.started_elapsed_s == 180:
                         assert blocker is not None
@@ -249,7 +246,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(state["last_scan_id"], 2)
             self.assertEqual(state["successful_scans"], 2)
             self.assertEqual(state["skipped_periods"], 0)
-            self.assertEqual(state["storage_metrics"]["retained_observations"], 2)
+            self.assertNotIn("storage_metrics", state)
 
     def test_extended_busy_error_preserves_schedule_and_uncommitted_status(
         self,
