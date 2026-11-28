@@ -15,7 +15,7 @@ SIGNAL_BIN_DB = 5
 type SignalBins = Counter[tuple[int, int]]
 
 _WLAN_SIGNALS = """
-SELECT b.boot_number, o.signal_dbm, n.ssid_bytes, NULL
+SELECT b.boot_number, round(o.signal_dbm), n.ssid_bytes, NULL
 FROM boot AS b
 JOIN scan AS s ON s.boot_id = b.boot_id
 JOIN observation_record AS o ON o.scan_id = s.id

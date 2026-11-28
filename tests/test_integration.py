@@ -118,10 +118,13 @@ OUTPUT
                     process.communicate()
             with closing(sqlite3.connect(database)) as connection:
                 rows = connection.execute(
-                    "SELECT ssid_bytes, signal_dbm, wifi_generations_json, "
-                    "wifi_generation FROM observation ORDER BY scan_id"
+                    "SELECT ssid_bytes, signal_dbm, typeof(signal_dbm), "
+                    "wifi_generations_json, wifi_generation "
+                    "FROM observation ORDER BY scan_id"
                 ).fetchall()
-                self.assertEqual(rows, [(b"\xff\x00hidden", -45.75, "[4, 6]", 6)] * 2)
+                self.assertEqual(
+                    rows, [(b"\xff\x00hidden", -46, "integer", "[4, 6]", 6)] * 2
+                )
                 self.assertEqual(
                     connection.execute("SELECT boot_number FROM boot").fetchall(),
                     [(1,)],

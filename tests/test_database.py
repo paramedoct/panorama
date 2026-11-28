@@ -9,9 +9,10 @@ from pathlib import Path
 
 from model import Observation
 from storage.bt_database import open_bt_database
-from storage.database import Storage
-from storage.history import summarize
-from tests.helpers import sample_scan
+from storage.database import SCHEMA_VERSION, Storage
+from storage.heatmap import read_signal_bins
+from storage.history import list_observation_counts, summarize
+from tests.helpers import TEST_BOOT, sample_scan
 
 
 class StorageTests(unittest.TestCase):
@@ -45,15 +46,85 @@ class StorageTests(unittest.TestCase):
                     )
                 )
                 rows = storage.connection.execute(
-                    "SELECT ssid_bytes, signal_dbm FROM observation ORDER BY scan_id"
+                    "SELECT ssid_bytes, signal_dbm, typeof(signal_dbm) "
+                    "FROM observation ORDER BY scan_id"
                 ).fetchall()
-                self.assertEqual(rows, [(b"\xff", -50.5), (b"changed", -70.0)])
+                self.assertEqual(
+                    rows, [(b"\xff", -51, "integer"), (b"changed", -70, "integer")]
+                )
                 self.assertEqual(
                     storage.connection.execute(
                         "SELECT status FROM scan ORDER BY id"
                     ).fetchall(),
                     [("success",), ("success",), ("failed",), ("success",)],
                 )
+
+    def test_version_five_signal_values_are_read_and_migrated_as_integers(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            wlan = Path(directory) / "wlan.sqlite3"
+            bt = wlan.with_name("bt.sqlite3")
+            boots = wlan.with_name("boots.sqlite3")
+            item = Observation("aa:bb:cc:dd:ee:ff", 2412, b"legacy", channel=1)
+            with Storage(wlan) as storage:
+                for _ in range(3):
+                    storage.save(sample_scan(item))
+                connection = storage.connection
+                view = connection.execute(
+                    "SELECT sql FROM sqlite_schema WHERE name = 'observation'"
+                ).fetchone()[0]
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    connection.execute("DROP VIEW observation")
+                    connection.execute(
+                        "ALTER TABLE observation_record DROP COLUMN signal_dbm"
+                    )
+                    connection.execute(
+                        "ALTER TABLE observation_record ADD COLUMN signal_dbm REAL"
+                    )
+                    connection.execute(
+                        "UPDATE observation_record SET signal_dbm = "
+                        "CASE scan_id WHEN 1 THEN -65.1 WHEN 2 THEN -54.5 END"
+                    )
+                    connection.execute(view)
+                    connection.execute("PRAGMA user_version = 5")
+
+            self.assertEqual(summarize(wlan)["successful_scans"], 3)
+            reading = list_observation_counts(wlan, bt, TEST_BOOT.boot_id)[0].rssi_dbm
+            self.assertEqual(reading, -55)
+            self.assertIs(type(reading), int)
+            expected_bins = {
+                (TEST_BOOT.boot_number, -65): 1,
+                (TEST_BOOT.boot_number, -55): 1,
+            }
+            self.assertEqual(
+                read_signal_bins(wlan, bt, boots, limit=1)[1][0], expected_bins
+            )
+            with closing(sqlite3.connect(wlan)) as reader:
+                self.assertEqual(reader.execute("PRAGMA user_version").fetchone(), (5,))
+
+            with Storage(wlan) as storage:
+                connection = storage.connection
+                self.assertEqual(
+                    connection.execute("PRAGMA user_version").fetchone(),
+                    (SCHEMA_VERSION,),
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT scan_id, ssid_bytes, channel, signal_dbm, "
+                        "typeof(signal_dbm) FROM observation ORDER BY scan_id"
+                    ).fetchall(),
+                    [
+                        (1, b"legacy", 1, -65, "integer"),
+                        (2, b"legacy", 1, -55, "integer"),
+                        (3, b"legacy", 1, None, "null"),
+                    ],
+                )
+                self.assertEqual(
+                    connection.execute("PRAGMA foreign_key_check").fetchall(), []
+                )
+            self.assertEqual(
+                read_signal_bins(wlan, bt, boots, limit=1)[1][0], expected_bins
+            )
 
     def test_legacy_schema_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

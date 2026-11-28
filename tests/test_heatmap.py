@@ -71,7 +71,7 @@ class HeatmapTests(unittest.TestCase):
         self.assertEqual(
             panels,
             (
-                Counter({(2, -70): 1, (4, -70): 1}),
+                Counter({(2, -65): 1, (4, -65): 1}),
                 Counter({(2, -65): 1}),
                 Counter({(2, -75): 1}),
             ),
@@ -96,7 +96,7 @@ class HeatmapTests(unittest.TestCase):
     def test_each_bin_counts_distinct_ssids_and_bluetooth_devices(self) -> None:
         boot = register_boot(self.registry, "first")
         other_address = "00:11:22:33:44:55"
-        wifi = Observation(_ADDRESS.lower(), 2412, b"wifi", signal_dbm=-70.1)
+        wifi = Observation(_ADDRESS.lower(), 2412, b"wifi", signal_dbm=-70.6)
         scan = replace(
             sample_scan(
                 wifi,

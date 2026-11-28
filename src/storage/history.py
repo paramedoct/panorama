@@ -9,7 +9,7 @@ from sqlite3 import Connection
 from typing import Literal
 
 from model import BleAddressType, ble_address_type
-from storage.database import SCHEMA_VERSION
+from storage.database import REAL_SIGNAL_SCHEMA_VERSION, SCHEMA_VERSION
 from storage.sqlite import connect_readonly
 
 
@@ -18,7 +18,7 @@ class ObservationCount:
     count: int
     radio: Literal["ble", "classic", "wlan"]
     name: str | bytes
-    rssi_dbm: float | None = None
+    rssi_dbm: int | None = None
     address_type: BleAddressType | None = None
 
 
@@ -33,7 +33,7 @@ def list_observation_counts(
                 WITH detections AS (
                     SELECT coalesce(nullif(n.ssid_bytes, X''), a.bssid) AS name,
                         s.id AS scan_id, s.started_elapsed_s,
-                        max(r.signal_dbm) AS rssi_dbm
+                        CAST(round(max(r.signal_dbm)) AS INTEGER) AS rssi_dbm
                     FROM scan AS s
                     JOIN observation_record AS r ON r.scan_id = s.id
                     JOIN access_point AS a ON a.id = r.ap_id
@@ -136,7 +136,10 @@ def summarize(path: Path, *, schema_version: int = SCHEMA_VERSION) -> dict[str, 
     with closing(connect_readonly(path)) as reader:
         reader.execute("BEGIN")
         version = reader.execute("PRAGMA user_version").fetchone()[0]
-        if version != schema_version:
+        supported_versions = {schema_version}
+        if schema_version == SCHEMA_VERSION:
+            supported_versions.add(REAL_SIGNAL_SCHEMA_VERSION)
+        if version not in supported_versions:
             raise RuntimeError(f"unsupported database schema version: {version}")
         counts = dict(
             reader.execute("SELECT status, count(*) FROM scan GROUP BY status")

@@ -13,7 +13,8 @@ from model import Observation, Scan
 from storage.boots import BOOT_SCHEMA, store_boot
 from storage.sqlite import create_schema, needs_schema
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
+REAL_SIGNAL_SCHEMA_VERSION = 5
 _SCHEMA_NAME = "database schema version"
 _SCHEMA = """
 CREATE TABLE scan (
@@ -73,20 +74,26 @@ CREATE TABLE observation_profile (
     security_id INTEGER NOT NULL REFERENCES security_info(id),
     UNIQUE (name_id, security_id)
 );
-CREATE TABLE observation_record (
+"""
+)
+
+_OBSERVATION_TABLE = """
+CREATE TABLE {table} (
     scan_id INTEGER NOT NULL REFERENCES scan(id),
     ap_id INTEGER NOT NULL REFERENCES access_point(id),
     frequency_mhz INTEGER NOT NULL CHECK (frequency_mhz > 0),
     profile_id INTEGER NOT NULL REFERENCES observation_profile(id),
-    signal_dbm REAL,
+    signal_dbm INTEGER CHECK (signal_dbm IS NULL OR typeof(signal_dbm) = 'integer'),
     channel INTEGER,
     wifi_id INTEGER REFERENCES wifi_info(id),
     PRIMARY KEY (scan_id, ap_id, frequency_mhz)
 );
+"""
+
+_OBSERVATION_INDEX = """
 CREATE INDEX observation_record_address_time
     ON observation_record(ap_id, scan_id);
 """
-)
 
 _OBSERVATION_VIEW = """
 CREATE VIEW observation AS
@@ -107,6 +114,8 @@ def _schema_statements() -> Iterator[str]:
     yield BOOT_SCHEMA
     yield from _SCHEMA.split(";")
     yield from _NORMALIZED_SCHEMA.split(";")
+    yield _OBSERVATION_TABLE.format(table="observation_record")
+    yield _OBSERVATION_INDEX
     yield _OBSERVATION_VIEW
     for table in (
         "access_point",
@@ -119,6 +128,27 @@ def _schema_statements() -> Iterator[str]:
             f"CREATE TRIGGER {table}_immutable BEFORE UPDATE ON {table} "
             "BEGIN SELECT RAISE(ABORT, 'immutable dictionary'); END"
         )
+
+
+def _migrate_signal_to_integer(connection: sqlite3.Connection) -> None:
+    connection.execute(_OBSERVATION_TABLE.format(table="observation_record_new"))
+    connection.execute(
+        """
+        INSERT INTO observation_record_new (
+            rowid, scan_id, ap_id, frequency_mhz, profile_id,
+            signal_dbm, channel, wifi_id
+        )
+        SELECT rowid, scan_id, ap_id, frequency_mhz, profile_id,
+               round(signal_dbm), channel, wifi_id
+        FROM observation_record
+        """
+    )
+    connection.execute("DROP VIEW observation")
+    connection.execute("DROP TABLE observation_record")
+    connection.execute(
+        "ALTER TABLE observation_record_new RENAME TO observation_record"
+    )
+    create_schema(connection, SCHEMA_VERSION, (_OBSERVATION_INDEX, _OBSERVATION_VIEW))
 
 
 def insert_observation(
@@ -179,7 +209,7 @@ def insert_observation(
     connection.execute(
         "INSERT INTO observation_record "
         "(scan_id, ap_id, frequency_mhz, profile_id, signal_dbm, channel, wifi_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, round(?), ?, ?)",
         (
             scan_id,
             ap_id,
@@ -205,7 +235,8 @@ class Storage:
             self.connection = sqlite3.connect(path, timeout=5)
             try:
                 self.connection.execute("PRAGMA foreign_keys = ON")
-                initialize = needs_schema(
+                version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+                needs_write = version == REAL_SIGNAL_SCHEMA_VERSION or needs_schema(
                     self.connection, SCHEMA_VERSION, schema_name=_SCHEMA_NAME
                 )
                 mode = self.connection.execute("PRAGMA journal_mode = WAL").fetchone()[
@@ -214,11 +245,15 @@ class Storage:
                 if mode != "wal":
                     raise RuntimeError("database does not support WAL mode")
                 self.connection.execute("PRAGMA synchronous = FULL")
-                if initialize:
+                if needs_write:
                     with self.connection:
                         self.connection.execute("BEGIN IMMEDIATE")
-                        # Recheck under SQLite's write lock before creating tables.
-                        if needs_schema(
+                        version = self.connection.execute(
+                            "PRAGMA user_version"
+                        ).fetchone()[0]
+                        if version == REAL_SIGNAL_SCHEMA_VERSION:
+                            _migrate_signal_to_integer(self.connection)
+                        elif needs_schema(
                             self.connection, SCHEMA_VERSION, schema_name=_SCHEMA_NAME
                         ):
                             create_schema(

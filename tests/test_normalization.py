@@ -63,7 +63,7 @@ class NormalizationTests(unittest.TestCase):
                     item.frequency_mhz,
                     item.ssid_bytes,
                     item.ssid_display,
-                    item.signal_dbm,
+                    -50 if item.signal_dbm is not None else None,
                     item.channel,
                     item.security_json,
                     json.dumps(item.wifi_generations)

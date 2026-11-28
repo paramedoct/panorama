@@ -106,7 +106,7 @@ class HistoryTests(unittest.TestCase):
             self.assertCountEqual(
                 list_observation_counts(wlan, bt, TEST_BOOT.boot_id),
                 [
-                    ObservationCount(2, "wlan", b"alpha", -50.5),
+                    ObservationCount(2, "wlan", b"alpha", -51),
                     ObservationCount(2, "wlan", hidden.bssid, -75),
                     ObservationCount(1, "wlan", unknown.bssid),
                 ],
@@ -195,7 +195,7 @@ class HistoryTests(unittest.TestCase):
                 [line.split(maxsplit=3) for line in output.getvalue().splitlines()],
                 [
                     ["COUNT", "TYPE", "RSSI", "NAME"],
-                    ["3", "wlan", "-45.75", "Cafe"],
+                    ["3", "wlan", "-46", "Cafe"],
                     ["2", "classic", "-60", "Speaker"],
                     ["4", "public", "-70", "Tag"],
                     ["1", "static", "-71", "CA:BB:CC:DD:EE:FF"],
