@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import Event
 
 from collection.bt_collector import BtCollector
-from collection.collector import Collector, SystemClock, shutdown_signals
+from collection.collector import Collector
 from collection.scanner import IwScanner
 from config import (
     BOOT_DATABASE_PATH,
@@ -24,6 +24,7 @@ from system.bluetooth import prepare_bt_adapter, restore_bt_adapter
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
 from system.json_file import write_json
+from system.lifecycle import SystemClock, shutdown_signals
 from system.runtime_status import RuntimeStatus
 from system.service import notify_ready
 

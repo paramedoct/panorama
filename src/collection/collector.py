@@ -2,15 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
-import signal
 import sqlite3
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
-from types import FrameType
-from typing import Protocol
 
 from collection.scanner import Scanner
 from config import AppConfig
@@ -18,38 +12,10 @@ from model import Boot, Observation, Scan, ScanError, ScanStatus
 from storage.database import Storage
 from storage.metrics import StorageMetrics
 from system.json_file import write_json
+from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
 
 _LOG = logging.getLogger(__name__)
-
-
-class Clock(Protocol):
-    def monotonic_ms(self) -> int: ...
-
-    def wait(self, stop: Event, seconds: float) -> None: ...
-
-
-class SystemClock:
-    def monotonic_ms(self) -> int:
-        return time.monotonic_ns() // 1_000_000
-
-    def wait(self, stop: Event, seconds: float) -> None:
-        stop.wait(seconds)
-
-
-@contextmanager
-def shutdown_signals(stop: Event) -> Iterator[None]:
-    def handle(signum: int, frame: FrameType | None) -> None:
-        stop.set()
-
-    previous = {
-        sig: signal.signal(sig, handle) for sig in (signal.SIGTERM, signal.SIGINT)
-    }
-    try:
-        yield
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
 
 
 class Collector:
@@ -196,6 +162,7 @@ class Collector:
                         )
                     deadline += interval_ms
                     now = self.clock.monotonic_ms()
+                    # A scan can start exactly at its scheduled deadline.
                     if deadline < now:
                         skipped = (now - deadline + interval_ms - 1) // interval_ms
                         deadline += skipped * interval_ms

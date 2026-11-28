@@ -8,10 +8,10 @@ from pathlib import Path
 from threading import Event
 
 from collection.bt_scanner import BtScanner, open_bt_scanner
-from collection.collector import Clock, SystemClock
 from model import BluetoothReports, Boot, BtScan, ScanError, ScanStatus
 from storage.bt_database import open_bt_database, save_bt_scan
 from system.json_file import write_json
+from system.lifecycle import Clock, SystemClock
 from system.runtime_status import RuntimeStatus
 
 _LOG = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ class BtCollector:
                         self._publish()
                         deadline += _INTERVAL_MS
                         now = self.clock.monotonic_ms()
+                        # The deadline marks the end of a collection window.
                         if deadline <= now:
                             skipped = (now - deadline) // _INTERVAL_MS + 1
                             deadline += skipped * _INTERVAL_MS

@@ -3,11 +3,23 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from threading import Event
 
 from model import Boot, Observation, Scan
 from storage.sqlite import connect_readonly
 
 TEST_BOOT = Boot("test-boot", 1)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0
+
+    def monotonic_ms(self) -> int:
+        return self.now
+
+    def wait(self, stop: Event, seconds: float) -> None:
+        self.now += round(seconds * 1e3)
 
 
 def sample_scan(*observations: Observation) -> Scan:

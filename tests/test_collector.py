@@ -12,22 +12,12 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from collection.collector import Collector, shutdown_signals
+from collection.collector import Collector
 from config import AppConfig
 from model import Observation, Scan, ScanError
 from storage.database import Storage
-from tests.helpers import TEST_BOOT
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 0
-
-    def monotonic_ms(self) -> int:
-        return self.now
-
-    def wait(self, stop: Event, seconds: float) -> None:
-        self.now += round(seconds * 1e3)
+from system.lifecycle import shutdown_signals
+from tests.helpers import TEST_BOOT, FakeClock
 
 
 class FakeScanner:

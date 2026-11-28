@@ -15,8 +15,7 @@ from collection.bt_scanner import BtScanner
 from config import BT_DATABASE_PATH
 from model import BleReport, BluetoothReports, BtScan, ClassicReport, ScanError
 from storage.bt_database import open_bt_database, save_bt_scan
-from tests.helpers import TEST_BOOT
-from tests.test_collector import FakeClock
+from tests.helpers import TEST_BOOT, FakeClock
 
 
 class BtCollectorTests(unittest.TestCase):
