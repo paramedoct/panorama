@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from model import Boot
-from storage.database import connect_readonly
+from storage.sqlite import connect_readonly
 
 SIGNAL_BIN_DB = 5
 type SignalBins = Counter[tuple[int, int]]

@@ -8,7 +8,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from storage.database import connect_readonly
+from storage.sqlite import connect_readonly
 
 
 def _find_sender() -> str:

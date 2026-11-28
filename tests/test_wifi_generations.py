@@ -8,7 +8,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from collection.parser import parse_scan
-from storage.database import Storage, connect_readonly
+from storage.database import Storage
+from storage.sqlite import connect_readonly
 from tests.helpers import observation_history, sample_scan
 
 

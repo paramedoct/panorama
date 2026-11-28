@@ -5,13 +5,16 @@ from __future__ import annotations
 import fcntl
 import json
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from types import TracebackType
 
 from model import Observation, Scan
 from storage.boots import BOOT_SCHEMA, store_boot
+from storage.sqlite import create_schema, needs_schema
 
 SCHEMA_VERSION = 5
+_SCHEMA_NAME = "database schema version"
 _SCHEMA = """
 CREATE TABLE scan (
     id INTEGER PRIMARY KEY,
@@ -100,11 +103,11 @@ LEFT JOIN wifi_info AS w ON w.id = r.wifi_id;
 """
 
 
-def create_normalized_schema(connection: sqlite3.Connection) -> None:
-    for statement in _NORMALIZED_SCHEMA.split(";"):
-        if statement.strip():
-            connection.execute(statement)
-    connection.execute(_OBSERVATION_VIEW)
+def _schema_statements() -> Iterator[str]:
+    yield BOOT_SCHEMA
+    yield from _SCHEMA.split(";")
+    yield from _NORMALIZED_SCHEMA.split(";")
+    yield _OBSERVATION_VIEW
     for table in (
         "access_point",
         "network_name",
@@ -112,7 +115,7 @@ def create_normalized_schema(connection: sqlite3.Connection) -> None:
         "observation_profile",
         "wifi_info",
     ):
-        connection.execute(
+        yield (
             f"CREATE TRIGGER {table}_immutable BEFORE UPDATE ON {table} "
             "BEGIN SELECT RAISE(ABORT, 'immutable dictionary'); END"
         )
@@ -202,36 +205,25 @@ class Storage:
             self.connection = sqlite3.connect(path, timeout=5)
             try:
                 self.connection.execute("PRAGMA foreign_keys = ON")
-                version = self.connection.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (0, SCHEMA_VERSION):
-                    raise RuntimeError(
-                        f"unsupported database schema version: {version}"
-                    )
-                if version == 0:
-                    tables = self.connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type = 'table'"
-                    ).fetchall()
-                    if tables:
-                        raise RuntimeError(
-                            "refusing to initialize an unversioned database"
-                        )
+                initialize = needs_schema(
+                    self.connection, SCHEMA_VERSION, schema_name=_SCHEMA_NAME
+                )
                 mode = self.connection.execute("PRAGMA journal_mode = WAL").fetchone()[
                     0
                 ]
                 if mode != "wal":
                     raise RuntimeError("database does not support WAL mode")
                 self.connection.execute("PRAGMA synchronous = FULL")
-                if version == 0:
+                if initialize:
                     with self.connection:
                         self.connection.execute("BEGIN IMMEDIATE")
-                        self.connection.execute(BOOT_SCHEMA)
-                        for statement in _SCHEMA.split(";"):
-                            if statement.strip():
-                                self.connection.execute(statement)
-                        create_normalized_schema(self.connection)
-                        self.connection.execute(
-                            f"PRAGMA user_version = {SCHEMA_VERSION}"
-                        )
+                        # Recheck under SQLite's write lock before creating tables.
+                        if needs_schema(
+                            self.connection, SCHEMA_VERSION, schema_name=_SCHEMA_NAME
+                        ):
+                            create_schema(
+                                self.connection, SCHEMA_VERSION, _schema_statements()
+                            )
             except BaseException:
                 self.connection.close()
                 raise
@@ -278,7 +270,3 @@ class Storage:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
-
-
-def connect_readonly(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from model import BtScan, bt_local_name
 from storage.boots import BOOT_SCHEMA, store_boot
+from storage.sqlite import create_schema, needs_schema
 
 SCHEMA_VERSION = 2
 
@@ -75,19 +76,12 @@ def open_bt_database(path: Path) -> Iterator[sqlite3.Connection]:
         connection.execute("PRAGMA journal_mode = WAL")
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                if connection.execute(
-                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' LIMIT 1"
-                ).fetchone():
-                    raise RuntimeError("refusing to initialize an unversioned database")
-                connection.execute(BOOT_SCHEMA)
-                for statement in _SCHEMA.split(";"):
-                    if statement.strip():
-                        connection.execute(statement)
-                connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            elif version != SCHEMA_VERSION:
-                raise RuntimeError(f"unsupported Bluetooth database schema: {version}")
+            if needs_schema(
+                connection, SCHEMA_VERSION, schema_name="Bluetooth database schema"
+            ):
+                create_schema(
+                    connection, SCHEMA_VERSION, (BOOT_SCHEMA, *_SCHEMA.split(";"))
+                )
         yield connection
 
 

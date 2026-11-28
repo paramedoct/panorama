@@ -8,7 +8,8 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
-from storage.database import SCHEMA_VERSION, connect_readonly
+from storage.database import SCHEMA_VERSION
+from storage.sqlite import connect_readonly
 
 
 @dataclass(frozen=True)

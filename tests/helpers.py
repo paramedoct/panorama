@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from model import Boot, Observation, Scan
-from storage.database import connect_readonly
+from storage.sqlite import connect_readonly
 
 TEST_BOOT = Boot("test-boot", 1)
 

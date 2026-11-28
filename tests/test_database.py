@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from model import Observation
+from storage.bt_database import open_bt_database
 from storage.database import Storage
 from storage.history import summarize
 from tests.helpers import sample_scan
@@ -88,6 +89,29 @@ class StorageTests(unittest.TestCase):
                 storage.connection.execute("SELECT count(*) FROM scan").fetchone()[0], 0
             )
             storage.save(sample_scan(good))
+
+    def test_schema_creation_rolls_back_on_conflicting_view(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for kind, open_database in (("wlan", Storage), ("bt", open_bt_database)):
+                with self.subTest(kind=kind):
+                    path = Path(directory) / f"{kind}.db"
+                    with closing(sqlite3.connect(path)) as connection:
+                        connection.execute("CREATE VIEW observation AS SELECT 1")
+                    with (
+                        self.assertRaises(sqlite3.OperationalError),
+                        open_database(path),
+                    ):
+                        pass
+                    with closing(sqlite3.connect(path)) as connection:
+                        self.assertEqual(
+                            connection.execute("PRAGMA user_version").fetchone(), (0,)
+                        )
+                        self.assertEqual(
+                            connection.execute(
+                                "SELECT name FROM sqlite_schema"
+                            ).fetchall(),
+                            [("observation",)],
+                        )
 
     def test_reject_unknown_schema_and_partial_results(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
