@@ -175,7 +175,11 @@ class HistoryTests(unittest.TestCase):
                         boot,
                         "success",
                         None,
-                        (),
+                        (
+                            BleReport(1, "CA:BB:CC:DD:EE:FF", 1, 0, -71, b""),
+                            BleReport(1, "4A:BB:CC:DD:EE:FF", 1, 0, -72, b""),
+                            BleReport(1, "0A:BB:CC:DD:EE:FF", 1, 0, -73, b""),
+                        ),
                         (ClassicReport(classic_address, 1, None, b""),),
                     ),
                 )
@@ -193,7 +197,10 @@ class HistoryTests(unittest.TestCase):
                     ["COUNT", "TYPE", "RSSI", "NAME"],
                     ["3", "wlan", "-45.75", "Cafe"],
                     ["2", "classic", "-60", "Speaker"],
-                    ["4", "ble", "-70", "Tag"],
+                    ["4", "public", "-70", "Tag"],
+                    ["1", "static", "-71", "CA:BB:CC:DD:EE:FF"],
+                    ["1", "rpa", "-72", "4A:BB:CC:DD:EE:FF"],
+                    ["1", "nrpa", "-73", "0A:BB:CC:DD:EE:FF"],
                     ["1", "classic", "-", classic_address],
                 ],
             )

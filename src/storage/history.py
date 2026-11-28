@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
+from model import BleAddressType, ble_address_type
 from storage.database import SCHEMA_VERSION
 from storage.sqlite import connect_readonly
 
@@ -18,6 +19,7 @@ class ObservationCount:
     radio: Literal["ble", "classic", "wlan"]
     name: str | bytes
     rssi_dbm: float | None = None
+    address_type: BleAddressType | None = None
 
 
 def list_observation_counts(
@@ -73,7 +75,8 @@ def list_observation_counts(
                     FROM scans AS s JOIN classic_observation AS o ON o.scan_id = s.id
                     LEFT JOIN classic_name AS n USING (address)
                 ), ranked AS (
-                    SELECT radio, name, rssi_dbm, count(*) OVER device AS count,
+                    SELECT radio, address, address_type, name, rssi_dbm,
+                        count(*) OVER device AS count,
                         row_number() OVER (
                             device ORDER BY rssi_dbm IS NULL, received_elapsed_s DESC,
                                 scan_id DESC
@@ -81,13 +84,22 @@ def list_observation_counts(
                     FROM detections
                     WINDOW device AS (PARTITION BY radio, address, address_type)
                 )
-                SELECT radio, name, count, rssi_dbm FROM ranked WHERE rank = 1
+                SELECT radio, address, address_type, name, count, rssi_dbm
+                FROM ranked WHERE rank = 1
                 """,
                 (boot_id,),
             )
             counts.extend(
-                ObservationCount(count, radio, name, rssi)
-                for radio, name, count, rssi in rows
+                ObservationCount(
+                    count,
+                    radio,
+                    name,
+                    rssi,
+                    address_type=ble_address_type(hci_type, address)
+                    if hci_type is not None
+                    else None,
+                )
+                for radio, address, hci_type, name, count, rssi in rows
             )
     return counts
 

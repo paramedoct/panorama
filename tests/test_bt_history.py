@@ -43,8 +43,8 @@ class BtHistoryTests(unittest.TestCase):
         self.assertCountEqual(
             list_observation_counts(self.wlan, self.bt, TEST_BOOT.boot_id),
             [
-                ObservationCount(3, "ble", _ADDRESS, -48),
-                ObservationCount(1, "ble", _ADDRESS, -47),
+                ObservationCount(3, "ble", _ADDRESS, -48, "public"),
+                ObservationCount(1, "ble", _ADDRESS, -47, "unknown"),
                 ObservationCount(1, "classic", _ADDRESS, -65),
             ],
         )
@@ -67,5 +67,5 @@ class BtHistoryTests(unittest.TestCase):
                 )
         self.assertEqual(
             list_observation_counts(self.wlan, self.bt, TEST_BOOT.boot_id),
-            [ObservationCount(3, "ble", "Tag", -46)],
+            [ObservationCount(3, "ble", "Tag", -46, "public")],
         )

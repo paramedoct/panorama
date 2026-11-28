@@ -168,8 +168,8 @@ class BtScannerTests(unittest.TestCase):
                     database.with_name("wlan.sqlite3"), database, TEST_BOOT.boot_id
                 ),
                 [
-                    ObservationCount(2, "ble", "Tag", -50),
-                    ObservationCount(1, "ble", random.address, -50),
+                    ObservationCount(2, "ble", "Tag", -50, "public"),
+                    ObservationCount(1, "ble", random.address, -50, "nrpa"),
                     ObservationCount(1, "classic", "Classic Box", -80),
                 ],
             )

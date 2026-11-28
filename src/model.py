@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 ScanStatus = Literal["success", "failed", "timeout", "cancelled"]
+BleAddressType = Literal["public", "static", "rpa", "nrpa", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,24 @@ def bt_local_name(data: bytes) -> BtLocalName | None:
             return BtLocalName(name, complete=True)
         shortened = BtLocalName(name, complete=False)
     return shortened
+
+
+def ble_address_type(hci_address_type: int, address: str) -> BleAddressType:
+    if hci_address_type in (0x00, 0x02):
+        return "public"
+    if hci_address_type == 0x03:
+        return "static"
+    if hci_address_type != 0x01:
+        return "unknown"
+
+    try:
+        first_octet = bytes.fromhex(address.partition(":")[0])
+    except ValueError:
+        return "unknown"
+    if len(first_octet) != 1:
+        return "unknown"
+    # The first octet of the displayed address contains bits 47 and 46.
+    return ("nrpa", "rpa", "unknown", "static")[first_octet[0] >> 6]
 
 
 @dataclass(frozen=True)

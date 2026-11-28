@@ -128,8 +128,9 @@ def _log_command(_: argparse.Namespace) -> int:
     rssi_width = max(len("RSSI"), max(map(len, readings)))
     print(f"{'COUNT':>{count_width}}  {'TYPE':<7}  {'RSSI':>{rssi_width}}  NAME")
     for row, rssi in zip(rows, readings, strict=True):
+        observation_type = row.address_type or row.radio
         print(
-            f"{row.count:>{count_width}}  {row.radio:<7}  {rssi:>{rssi_width}}  "
+            f"{row.count:>{count_width}}  {observation_type:<7}  {rssi:>{rssi_width}}  "
             f"{_observation_name(row.name)}"
         )
     return 0
