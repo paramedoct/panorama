@@ -55,8 +55,11 @@ def _parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser(
         "log",
-        help="list observations from the current boot by detection count",
-        description="List Wi-Fi, BLE, and Classic observations from the current boot.",
+        help="list observations from the current boot by signal strength",
+        description=(
+            "List Wi-Fi, BLE, and Classic observations from the current boot, "
+            "ordered by the latest measured RSSI in dBm."
+        ),
     )
 
     heatmap = subparsers.add_parser(
@@ -104,12 +107,23 @@ def _show_observation_counts(wlan_path: Path, bt_path: Path) -> int:
     if not rows:
         print("No observations for the current boot.")
         return 0
-    entries = [(row.count, row.radio, _observation_name(row.name)) for row in rows]
-    entries.sort(key=lambda entry: (-entry[0], entry[1], entry[2]))
-    count_width = max(len("COUNT"), len(str(entries[0][0])))
-    print(f"{'COUNT':>{count_width}}  {'TYPE':<7}  NAME")
-    for count, radio, name in entries:
-        print(f"{count:>{count_width}}  {radio:<7}  {name}")
+    rows.sort(
+        key=lambda row: (
+            row.rssi_dbm is None,
+            -(row.rssi_dbm or 0),
+            row.radio,
+            _observation_name(row.name),
+        )
+    )
+    readings = ["-" if row.rssi_dbm is None else str(row.rssi_dbm) for row in rows]
+    count_width = max(len("COUNT"), len(str(max(row.count for row in rows))))
+    rssi_width = max(len("RSSI"), max(map(len, readings)))
+    print(f"{'COUNT':>{count_width}}  {'TYPE':<7}  {'RSSI':>{rssi_width}}  NAME")
+    for row, rssi in zip(rows, readings, strict=True):
+        print(
+            f"{row.count:>{count_width}}  {row.radio:<7}  {rssi:>{rssi_width}}  "
+            f"{_observation_name(row.name)}"
+        )
     return 0
 
 

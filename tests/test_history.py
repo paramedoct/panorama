@@ -80,13 +80,13 @@ class HistoryTests(unittest.TestCase):
                 },
             )
 
-    def test_wlan_counts_distinct_scans_and_uses_bssid_for_missing_ssids(self) -> None:
+    def test_wlan_counts_scans_and_uses_strongest_rssi_in_the_latest_scan(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             wlan = Path(directory) / "wlan.sqlite3"
             bt = Path(directory) / "bt.sqlite3"
-            known = Observation("aa:bb:cc:dd:ee:ff", 2412, b"alpha", "alpha")
+            known = Observation("aa:bb:cc:dd:ee:ff", 2412, b"alpha", "alpha", -20)
             second_ap = replace(known, bssid="00:11:22:33:44:55")
-            hidden = Observation("11:22:33:44:55:66", 2412, b"")
+            hidden = Observation("11:22:33:44:55:66", 2412, b"", signal_dbm=-75)
             unknown = Observation("22:33:44:55:66:77", 2412)
             with Storage(wlan) as store:
                 store.save(
@@ -95,27 +95,32 @@ class HistoryTests(unittest.TestCase):
                     )
                 )
                 store.save(
-                    sample_scan(second_ap, replace(hidden, ssid_bytes=None), unknown)
+                    sample_scan(
+                        replace(known, signal_dbm=-67.25),
+                        replace(second_ap, signal_dbm=-50.5),
+                        replace(hidden, ssid_bytes=None, signal_dbm=None),
+                        unknown,
+                    )
                 )
                 store.save(replace(sample_scan(known), boot=Boot("another", 2)))
             self.assertCountEqual(
                 list_observation_counts(wlan, bt, TEST_BOOT.boot_id),
                 [
-                    ObservationCount(2, "wlan", b"alpha"),
-                    ObservationCount(2, "wlan", hidden.bssid),
+                    ObservationCount(2, "wlan", b"alpha", -50.5),
+                    ObservationCount(2, "wlan", hidden.bssid, -75),
                     ObservationCount(1, "wlan", unknown.bssid),
                 ],
             )
             self.assertFalse(bt.exists())
 
-    def test_terminal_output_combines_radios_and_sorts_by_count(self) -> None:
+    def test_terminal_output_combines_radios_and_sorts_by_latest_rssi(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             wlan = Path(directory) / "wlan.sqlite3"
             bt = Path(directory) / "bt.sqlite3"
             address = "AA:BB:CC:DD:EE:FF"
             classic_address = "11:22:33:44:55:66"
             boot = Boot("current", 2)
-            wifi = Observation(address.lower(), 2412, b"Cafe")
+            wifi = Observation(address.lower(), 2412, b"Cafe", signal_dbm=-45.75)
             with Storage(wlan) as store:
                 for scan in (TEST_BOOT, boot, boot, boot, Boot("last-recorded", 3)):
                     store.save(replace(sample_scan(wifi), boot=scan))
@@ -148,7 +153,16 @@ class HistoryTests(unittest.TestCase):
                             boot,
                             "success",
                             None,
-                            (BleReport(0, address, 1, 0, -42, b"\x04\x09Tag"),),
+                            (
+                                BleReport(
+                                    0,
+                                    address,
+                                    1,
+                                    0,
+                                    -70 if count == 3 else -42,
+                                    b"\x04\x09Tag",
+                                ),
+                            ),
                             classic,
                             names,
                         ),
@@ -162,7 +176,7 @@ class HistoryTests(unittest.TestCase):
                         "success",
                         None,
                         (),
-                        (ClassicReport(classic_address, 1, -60, b""),),
+                        (ClassicReport(classic_address, 1, None, b""),),
                     ),
                 )
             output = io.StringIO()
@@ -174,13 +188,13 @@ class HistoryTests(unittest.TestCase):
             ):
                 self.assertEqual(main(["log"]), 0)
             self.assertEqual(
-                [line.split(maxsplit=2) for line in output.getvalue().splitlines()],
+                [line.split(maxsplit=3) for line in output.getvalue().splitlines()],
                 [
-                    ["COUNT", "TYPE", "NAME"],
-                    ["4", "ble", "Tag"],
-                    ["3", "wlan", "Cafe"],
-                    ["2", "classic", "Speaker"],
-                    ["1", "classic", classic_address],
+                    ["COUNT", "TYPE", "RSSI", "NAME"],
+                    ["3", "wlan", "-45.75", "Cafe"],
+                    ["2", "classic", "-60", "Speaker"],
+                    ["4", "ble", "-70", "Tag"],
+                    ["1", "classic", "-", classic_address],
                 ],
             )
 

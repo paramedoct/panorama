@@ -16,6 +16,7 @@ class ObservationCount:
     count: int
     radio: Literal["ble", "classic", "wlan"]
     name: str | bytes
+    rssi_dbm: float | None = None
 
 
 def list_observation_counts(
@@ -26,38 +27,66 @@ def list_observation_counts(
         with closing(connect_readonly(wlan_path)) as reader:
             rows = reader.execute(
                 """
-                SELECT coalesce(nullif(n.ssid_bytes, X''), a.bssid) AS name,
-                    count(DISTINCT s.id)
-                FROM scan AS s
-                JOIN observation_record AS r ON r.scan_id = s.id
-                JOIN access_point AS a ON a.id = r.ap_id
-                JOIN observation_profile AS p ON p.id = r.profile_id
-                JOIN network_name AS n ON n.id = p.name_id
-                WHERE s.boot_id = ?
-                GROUP BY name
-                """,
-                (boot_id,),
-            )
-            counts.extend(ObservationCount(count, "wlan", name) for name, count in rows)
-    if bt_path.exists():
-        with closing(connect_readonly(bt_path)) as reader:
-            rows = reader.execute(
-                """
-                WITH scans AS (SELECT id FROM scan WHERE boot_id = ?)
-                SELECT 'ble', coalesce(nullif(n.name, ''), o.address), count(*)
-                FROM scans AS s JOIN observation AS o ON o.scan_id = s.id
-                LEFT JOIN advertised_name AS n USING (address, address_type)
-                GROUP BY o.address, o.address_type, n.name
-                UNION ALL
-                SELECT 'classic', coalesce(nullif(n.name, ''), o.address), count(*)
-                FROM scans AS s JOIN classic_observation AS o ON o.scan_id = s.id
-                LEFT JOIN classic_name AS n USING (address)
-                GROUP BY o.address, n.name
+                WITH detections AS (
+                    SELECT coalesce(nullif(n.ssid_bytes, X''), a.bssid) AS name,
+                        s.id AS scan_id, s.started_elapsed_s,
+                        max(r.signal_dbm) AS rssi_dbm
+                    FROM scan AS s
+                    JOIN observation_record AS r ON r.scan_id = s.id
+                    JOIN access_point AS a ON a.id = r.ap_id
+                    JOIN observation_profile AS p ON p.id = r.profile_id
+                    JOIN network_name AS n ON n.id = p.name_id
+                    WHERE s.boot_id = ?
+                    GROUP BY name, s.id
+                ), ranked AS (
+                    SELECT name, rssi_dbm, count(*) OVER (PARTITION BY name) AS count,
+                        row_number() OVER (
+                            PARTITION BY name
+                            ORDER BY rssi_dbm IS NULL, started_elapsed_s DESC,
+                                scan_id DESC
+                        ) AS rank
+                    FROM detections
+                )
+                SELECT name, count, rssi_dbm FROM ranked WHERE rank = 1
                 """,
                 (boot_id,),
             )
             counts.extend(
-                ObservationCount(count, radio, name) for radio, name, count in rows
+                ObservationCount(count, "wlan", name, rssi)
+                for name, count, rssi in rows
+            )
+    if bt_path.exists():
+        with closing(connect_readonly(bt_path)) as reader:
+            rows = reader.execute(
+                """
+                WITH scans AS (SELECT id FROM scan WHERE boot_id = ?), detections AS (
+                    SELECT 'ble' AS radio, o.address, o.address_type,
+                        coalesce(nullif(n.name, ''), o.address) AS name,
+                        o.rssi_dbm, o.received_elapsed_s, o.scan_id
+                    FROM scans AS s JOIN observation AS o ON o.scan_id = s.id
+                    LEFT JOIN advertised_name AS n USING (address, address_type)
+                    UNION ALL
+                    SELECT 'classic', o.address, NULL,
+                        coalesce(nullif(n.name, ''), o.address),
+                        o.rssi_dbm, o.received_elapsed_s, o.scan_id
+                    FROM scans AS s JOIN classic_observation AS o ON o.scan_id = s.id
+                    LEFT JOIN classic_name AS n USING (address)
+                ), ranked AS (
+                    SELECT radio, name, rssi_dbm, count(*) OVER device AS count,
+                        row_number() OVER (
+                            device ORDER BY rssi_dbm IS NULL, received_elapsed_s DESC,
+                                scan_id DESC
+                        ) AS rank
+                    FROM detections
+                    WINDOW device AS (PARTITION BY radio, address, address_type)
+                )
+                SELECT radio, name, count, rssi_dbm FROM ranked WHERE rank = 1
+                """,
+                (boot_id,),
+            )
+            counts.extend(
+                ObservationCount(count, radio, name, rssi)
+                for radio, name, count, rssi in rows
             )
     return counts
 
