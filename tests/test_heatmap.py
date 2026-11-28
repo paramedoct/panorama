@@ -112,6 +112,9 @@ class HeatmapTests(unittest.TestCase):
             wlan.save(scan)
             wlan.save(scan)
         ble = BleReport(0, _ADDRESS, 1, 0, -65, b"")
+        static = replace(ble, address_type=1, address="CA:BB:CC:DD:EE:FF")
+        rpa = BleReport(1, "4A:BB:CC:DD:EE:FF", 1, 0, -55, b"")
+        nrpa = BleReport(1, "0A:BB:CC:DD:EE:FF", 1, 0, -60, b"")
         classic = ClassicReport(_ADDRESS, 1, -73, b"")
         with open_bt_database(self.bt) as bt:
             for _ in range(2):
@@ -123,7 +126,14 @@ class HeatmapTests(unittest.TestCase):
                         boot,
                         "success",
                         None,
-                        (ble, replace(ble, address_type=1)),
+                        (
+                            ble,
+                            replace(ble, address_type=1),
+                            static,
+                            rpa,
+                            nrpa,
+                            replace(rpa, address_type=0),
+                        ),
                         (
                             classic,
                             replace(classic, address=other_address, rssi_dbm=-78),
@@ -136,7 +146,7 @@ class HeatmapTests(unittest.TestCase):
                 [boot],
                 (
                     Counter({(1, -75): 2, (1, -70): 1}),
-                    Counter({(1, -65): 2}),
+                    Counter({(1, -65): 3, (1, -55): 1}),
                     Counter({(1, -75): 1, (1, -80): 1}),
                 ),
             ),

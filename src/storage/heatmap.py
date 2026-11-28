@@ -8,7 +8,7 @@ from math import floor, isfinite
 from pathlib import Path
 from sqlite3 import Connection
 
-from model import Boot
+from model import Boot, ble_address_type
 from storage.sqlite import connect_readonly
 
 SIGNAL_BIN_DB = 5
@@ -74,6 +74,11 @@ def _read_bins(reader: Connection | None, cutoff: int, query: str) -> SignalBins
         defaultdict(set)
     )
     for number, signal, identity, address_type in reader.execute(query, (cutoff,)):
+        if address_type is not None and ble_address_type(address_type, identity) in (
+            "rpa",
+            "nrpa",
+        ):
+            continue
         if isfinite(signal):
             dbm = floor(signal / SIGNAL_BIN_DB) * SIGNAL_BIN_DB
             identities[number, dbm].add((identity, address_type))
