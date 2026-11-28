@@ -4,7 +4,8 @@ import argparse
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 
 from config import (
@@ -34,8 +35,10 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="panorama")
     subparsers = parser.add_subparsers(dest="command", required=True)
     for action, help_text in _SERVICE_COMMANDS.items():
-        subparsers.add_parser(action, help=help_text, description=help_text)
+        service = subparsers.add_parser(action, help=help_text, description=help_text)
+        service.set_defaults(handler=_service_command)
     status = subparsers.add_parser("status", help="show service status")
+    status.set_defaults(handler=_status_command)
     status.add_argument(
         "radio", choices=_RADIOS, nargs="?", help="collector to show (default: wlan)"
     )
@@ -43,6 +46,7 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("--json", action="store_true")
 
     backup = subparsers.add_parser("backup", help="send a database snapshot")
+    backup.set_defaults(handler=_backup_command)
     scope = backup.add_mutually_exclusive_group()
     scope.add_argument(
         "radio", choices=_RADIOS, nargs="?", help="store to send (default: wlan)"
@@ -53,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
         help="send the boot registry and existing radio stores in one archive",
     )
 
-    subparsers.add_parser(
+    log = subparsers.add_parser(
         "log",
         help="list observations from the current boot by signal strength",
         description=(
@@ -61,10 +65,12 @@ def _parser() -> argparse.ArgumentParser:
             "ordered by the latest measured RSSI in dBm."
         ),
     )
+    log.set_defaults(handler=_log_command)
 
     heatmap = subparsers.add_parser(
         "heatmap", help="render Wi-Fi, BLE and Classic observations as a PNG"
     )
+    heatmap.set_defaults(handler=partial(_heatmap_command, parser))
     heatmap.add_argument(
         "--boots",
         type=int,
@@ -102,8 +108,10 @@ def _observation_name(name: str | bytes) -> str:
     return _printable(decoded)
 
 
-def _show_observation_counts(wlan_path: Path, bt_path: Path) -> int:
-    rows = list_observation_counts(wlan_path, bt_path, read_boot_id())
+def _log_command(_: argparse.Namespace) -> int:
+    rows = list_observation_counts(
+        CONFIG.database_path, BT_DATABASE_PATH, read_boot_id()
+    )
     if not rows:
         print("No observations for the current boot.")
         return 0
@@ -127,49 +135,59 @@ def _show_observation_counts(wlan_path: Path, bt_path: Path) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = _parser()
-    arguments = parser.parse_args(argv)
-    try:
-        if arguments.command in _SERVICE_COMMANDS:
-            return control_services(arguments.command)
-        config = CONFIG
-        if arguments.command == "heatmap":
-            output = arguments.output.absolute()
-            try:
-                write_heatmap(
-                    config.database_path,
-                    BT_DATABASE_PATH,
-                    BOOT_DATABASE_PATH,
-                    output,
-                    limit=arguments.boots,
-                )
-            except ValueError as error:
-                parser.error(str(error))
-            if arguments.send:
-                return send_file(output)
-            print(output)
-            open_heatmap(output)
-            return 0
-        if arguments.command == "backup":
-            if arguments.all:
-                return send_all_backup(
-                    config.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
-                )
-            if arguments.radio == "bt":
-                return send_backup(BT_DATABASE_PATH)
-            return send_backup(config.database_path)
-        if arguments.command == "log":
-            return _show_observation_counts(config.database_path, BT_DATABASE_PATH)
-        if arguments.radio == "bt":
-            return show_bt_status(
-                BT_DATABASE_PATH,
-                arguments.status_path or BT_STATUS_PATH,
-                arguments.json,
-            )
-        return show_status(
-            config, arguments.status_path or WLAN_STATUS_PATH, arguments.json
+def _service_command(arguments: argparse.Namespace) -> int:
+    return control_services(arguments.command)
+
+
+def _status_command(arguments: argparse.Namespace) -> int:
+    if arguments.radio == "bt":
+        return show_bt_status(
+            BT_DATABASE_PATH,
+            arguments.status_path or BT_STATUS_PATH,
+            arguments.json,
         )
+    return show_status(
+        CONFIG, arguments.status_path or WLAN_STATUS_PATH, arguments.json
+    )
+
+
+def _backup_command(arguments: argparse.Namespace) -> int:
+    if arguments.all:
+        return send_all_backup(
+            CONFIG.database_path, BT_DATABASE_PATH, BOOT_DATABASE_PATH
+        )
+    database_path = (
+        BT_DATABASE_PATH if arguments.radio == "bt" else CONFIG.database_path
+    )
+    return send_backup(database_path)
+
+
+def _heatmap_command(
+    parser: argparse.ArgumentParser, arguments: argparse.Namespace
+) -> int:
+    output = arguments.output.absolute()
+    try:
+        write_heatmap(
+            CONFIG.database_path,
+            BT_DATABASE_PATH,
+            BOOT_DATABASE_PATH,
+            output,
+            limit=arguments.boots,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    if arguments.send:
+        return send_file(output)
+    print(output)
+    open_heatmap(output)
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = _parser().parse_args(argv)
+    handler: Callable[[argparse.Namespace], int] = arguments.handler
+    try:
+        return handler(arguments)
     except (
         OSError,
         RuntimeError,
