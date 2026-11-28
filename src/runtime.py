@@ -12,7 +12,14 @@ from threading import Event
 from collection.bt_collector import BtCollector
 from collection.collector import Collector, SystemClock, shutdown_signals
 from collection.scanner import IwScanner
-from config import BT_DATABASE_PATH, BT_STATUS_PATH, CONFIG, WLAN_STATUS_PATH
+from config import (
+    BOOT_DATABASE_PATH,
+    BT_DATABASE_PATH,
+    BT_STATUS_PATH,
+    CONFIG,
+    WLAN_STATUS_PATH,
+)
+from storage.boots import read_boot_id, register_boot
 from system.bluetooth import prepare_bt_adapter, restore_bt_adapter
 from system.indicator import indicate
 from system.interface import prepare_interface, restore_interface
@@ -23,6 +30,7 @@ from system.status import write_status
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m runtime")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("register-boot")
     collector = subparsers.add_parser("collect")
     collector.add_argument("--status-path", type=Path, default=WLAN_STATUS_PATH)
     bt_collector = subparsers.add_parser("collect-bt")
@@ -42,6 +50,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     try:
+        if arguments.command == "register-boot":
+            register_boot(BOOT_DATABASE_PATH, read_boot_id())
+            return 0
         if arguments.command == "restore-interface":
             restore_interface()
             return 0

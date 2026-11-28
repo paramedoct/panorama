@@ -1,0 +1,18 @@
+[Unit]
+Description=Register the Panorama measurement for this boot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/panorama/venv/bin/python -m runtime register-boot
+StateDirectory=panorama
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,8 @@
 Description=Bluetooth Classic and Low Energy survey collector
 Requires=bluetooth.service
 After=local-fs.target hciuart.service bluetooth.service
+Requires=panorama-boot.service
+After=panorama-boot.service
 
 [Service]
 Type=notify

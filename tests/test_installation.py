@@ -67,6 +67,8 @@ fi
             self.assertTrue(indicator.exists())
             bluetooth = service.with_name("panorama-bt.service")
             self.assertTrue(bluetooth.exists())
+            boot = service.with_name("panorama-boot.service")
+            self.assertTrue(boot.exists())
             self.assertTrue(command.is_symlink())
             self.assertFalse((destination / "etc/panorama").exists())
             history = log.read_text()
@@ -96,6 +98,7 @@ fi
             self.assertFalse(service.exists())
             self.assertFalse(indicator.exists())
             self.assertFalse(bluetooth.exists())
+            self.assertFalse(boot.exists())
             self.assertFalse(command.is_symlink())
             self.assertFalse((destination / "opt/panorama").exists())
             self.assertEqual(data.read_bytes(), b"retained database")
@@ -109,6 +112,9 @@ fi
             )
             self.assertIn(
                 "systemctl disable --now panorama-bt.service", log.read_text()
+            )
+            self.assertIn(
+                "systemctl disable --now panorama-boot.service", log.read_text()
             )
 
     def test_service_capabilities_and_write_boundaries(self) -> None:
@@ -160,6 +166,17 @@ fi
         self.assertNotIn("panorama-bt", indicator)
         self.assertNotIn("PartOf=", bluetooth)
         self.assertNotIn("BindsTo=", bluetooth)
+        boot = Path("systemd/panorama-boot.service").read_text()
+        for directive in (
+            "Type=oneshot",
+            "RemainAfterExit=yes",
+            "ExecStart=/opt/panorama/venv/bin/python -m runtime register-boot",
+            "WantedBy=multi-user.target",
+        ):
+            self.assertIn(directive, boot)
+        for collector in (service, bluetooth):
+            self.assertIn("Requires=panorama-boot.service", collector)
+            self.assertIn("After=panorama-boot.service", collector)
 
     def test_make_dry_runs_and_invalid_target(self) -> None:
         for target in ([], ["clean"]):

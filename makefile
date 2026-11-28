@@ -47,7 +47,12 @@ all:
 	  "$(DESTDIR)/etc/systemd/system/indicator.service"
 	install -m 0644 "$(ROOT_DIR)/systemd/panorama-bt.service" \
 	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service"
+	install -m 0644 "$(ROOT_DIR)/systemd/panorama-boot.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-boot.service"
 	systemctl daemon-reload
+	if [ -z "$$DESTDIR" ]; then
+	  systemctl enable --now panorama-boot.service
+	fi
 	if [ "$$indicator_was_active" = true ]; then
 	  systemctl start indicator.service
 	fi
@@ -75,7 +80,11 @@ clean:
 	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-bt.service" ]; then
 	  systemctl disable --now panorama-bt.service
 	fi
+	if [ -e "$(DESTDIR)/etc/systemd/system/panorama-boot.service" ]; then
+	  systemctl disable --now panorama-boot.service
+	fi
 	rm -f "$(DESTDIR)/etc/systemd/system/panorama-wlan.service" \
+	  "$(DESTDIR)/etc/systemd/system/panorama-boot.service" \
 	  "$(DESTDIR)/etc/systemd/system/indicator.service" \
 	  "$(DESTDIR)/etc/systemd/system/panorama-bt.service" \
 	  "$(DESTDIR)/usr/local/bin/panorama"
